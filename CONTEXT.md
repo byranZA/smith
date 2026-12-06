@@ -270,8 +270,9 @@ name** — not GitHub, not npm, not any forge. The moment it knew one it would o
 CLI version skew and a choice between auth modes. The concrete cost is real and paid in
 documentation, not magic: a blueprint declaring `GITHUB_TOKEN` beside `https://` clone URLs does
 not authenticate, because git needs a credential helper and smith neither notices nor fixes that.
-The one exception is the loop's **tracker**, which knows GitHub Issues by name through `gh`'s
-own auth and holds no credential (ADR-0012).
+There are two exceptions, and neither holds a credential. The loop's **tracker** knows GitHub
+Issues by name through `gh`'s own auth (ADR-0012). An **agent adapter** knows how to start its
+CLI's **agent login** on the box, and how to ask that CLI which sign-in it is using (ADR-0032).
 _Avoid_: provider-agnostic (reserved for the provider adapter), integration.
 
 **Box inventory**:
@@ -482,6 +483,14 @@ _Avoid_: forge (the hosting service, not its issue model), backlog, board.
 **Agent adapter**:
 smith's built-in knowledge of one coding-agent CLI (`claude`, `codex`, `pi`): how to run it unattended or attached to a terminal, and how to pass it a model and an effort. Unlike the provider adapter it is **code, not data**, because there are only a few agent CLIs and what separates them is behaviour, not configuration. Configuration names an adapter and never describes one. An unattended run is always fully autonomous, so there is no permission setting to configure ([ADR-0012](./docs/adr/0012-the-repo-file.md)).
 _Avoid_: backend, provider (reserved for the provider adapter), agent plugin.
+
+**Agent login**:
+An agent CLI's own interactive sign-in to the operator's subscription, run on the box through the CLI's own flow and stored by the CLI on the box. smith starts it and never sees, holds or moves what it produces, so a login never leaves the box it was made on. The agent adapter knows how to start one, which is a second deliberate exception to *credential-agnostic*, beside the tracker. A login is one per box. A login file made elsewhere and placed on the box is an agent credential, not an agent login.
+_Avoid_: agent auth (the verb's name, not the thing), subscription token, OAuth copy.
+
+**Agent credential**:
+An API key, a token or a login file the operator makes off the box and supplies by reference, in the box's `env` or as a placement: `ANTHROPIC_API_KEY`, a self-made `claude setup-token` token, or a codex `auth.json` made for this box alone. It is a **provisioned secret** like any other: smith places it and learns only, from the CLI, that the agent is using it. It is the alternative to an agent login, and an API key is what both agent vendors recommend for automation.
+_Avoid_: agent login (the on-box sign-in), API auth.
 
 **Effort**:
 smith's own small scale for how hard an agent should think, which each agent adapter translates into its CLI's flag. An adapter whose CLI could not express effort would refuse it by name; the three built-in adapters all can. A **model**, by contrast, is passed to the agent verbatim, because model names change faster than smith releases.
