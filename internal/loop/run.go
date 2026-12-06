@@ -282,6 +282,8 @@ type Broken struct {
 	Task    tracker.Task
 	Failure error
 	Machine string
+	// Agent is the name of the agent that failed.
+	Agent string
 	// Review reports that Task is the issue under review, not a task: the
 	// failure is of the review's agent.
 	Review bool
@@ -411,7 +413,7 @@ func (l Loop) work(ctx context.Context, spec int, current tracker.Execution) (Ou
 			return Outcome{}, err
 		}
 		if errors.Is(run.failure, ErrNotStarted) {
-			return l.broken(ctx, stopped(remaining), next, run.failure)
+			return l.broken(ctx, stopped(remaining), next, resolved.Agent.Value, run.failure)
 		}
 		worktrees[next.Number] = run.dir
 		killed[next.Number] = run.killed()
@@ -427,7 +429,7 @@ func (l Loop) work(ctx context.Context, spec int, current tracker.Execution) (Ou
 			return Outcome{}, err
 		}
 		if exhausted && !closed && !ran[next.Number] {
-			return l.broken(ctx, stopped(survey(current, skipped)), next, run.failure)
+			return l.broken(ctx, stopped(survey(current, skipped)), next, resolved.Agent.Value, run.failure)
 		}
 		skipped[next.Number] = exhausted
 		skip := exhausted && !closed
@@ -453,7 +455,7 @@ func (l Loop) work(ctx context.Context, spec int, current tracker.Execution) (Ou
 func (l Loop) reviewStopped(ctx context.Context, outcome Outcome, execution tracker.Execution, result reviewed) (Outcome, error) {
 	if result.broken {
 		number, _ := execution.Issue()
-		return l.brokenOn(outcome, tracker.Task{Number: number}, result.failure, true)
+		return l.brokenOn(outcome, tracker.Task{Number: number}, l.Review.Preset.Agent.Value, result.failure, true)
 	}
 	if result.capped {
 		outcome.Capped, outcome.ReviewOwed = true, true
@@ -473,21 +475,21 @@ func (l Loop) reviewStopped(ctx context.Context, outcome Outcome, execution trac
 // with failure: it removes task's worked mark, leaving task for the next run
 // rather than handing it to a human, and names this machine, unknown with a
 // warning when its hostname cannot be read.
-func (l Loop) broken(ctx context.Context, outcome Outcome, task tracker.Task, failure error) (Outcome, error) {
+func (l Loop) broken(ctx context.Context, outcome Outcome, task tracker.Task, agentName string, failure error) (Outcome, error) {
 	if err := l.unmark(ctx, task); err != nil {
 		return Outcome{}, err
 	}
-	return l.brokenOn(outcome, task, failure, false)
+	return l.brokenOn(outcome, task, agentName, failure, false)
 }
 
 // brokenOn ends a run as outcome with its agent broken on task, the issue
-// under review when review is set, naming this machine.
-func (l Loop) brokenOn(outcome Outcome, task tracker.Task, failure error, review bool) (Outcome, error) {
+// under review when review is set, naming this machine and agentName.
+func (l Loop) brokenOn(outcome Outcome, task tracker.Task, agentName string, failure error, review bool) (Outcome, error) {
 	host, err := l.hostname()
 	if err := l.warnIf(err, "could not read this machine's hostname"); err != nil {
 		return Outcome{}, err
 	}
-	outcome.Broken = &Broken{Task: task, Failure: failure, Machine: host, Review: review}
+	outcome.Broken = &Broken{Task: task, Failure: failure, Machine: host, Agent: agentName, Review: review}
 	return outcome, nil
 }
 
