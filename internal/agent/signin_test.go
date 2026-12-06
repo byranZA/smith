@@ -53,6 +53,72 @@ func TestClaudeParseStatus(t *testing.T) {
 	}
 }
 
+func TestCodexParseStatus(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		output string
+		code   int
+		want   agent.SignIn
+	}{
+		{"chatgpt login", "Logged in using ChatGPT\n", 0, agent.SignIn{Method: agent.MethodLogin, NoEnd: true}},
+		{"api key", "API key configured (sk-...abcd)\n", 0, agent.SignIn{Method: agent.MethodStoredKey, NoEnd: true}},
+		{"not signed in", "Not logged in\n", 1, agent.SignIn{Method: agent.MethodNone}},
+		{"failed command", "", 127, agent.SignIn{Method: agent.MethodUnreadable}},
+		{"empty output", "", 0, agent.SignIn{Method: agent.MethodUnreadable}},
+		{"unrecognised output", "hello", 0, agent.SignIn{Method: agent.MethodUnreadable}},
+	}
+	adapter, err := agent.Lookup("codex")
+	if err != nil {
+		t.Fatal(err)
+	}
+	login, ok := adapter.(agent.Login)
+	if !ok {
+		t.Fatal("codex adapter has no sign-in capability")
+	}
+	if got := login.StatusCommand(); got.Name != "codex" || !reflect.DeepEqual(got.Args, []string{"login", "status"}) {
+		t.Errorf("StatusCommand() = %+v", got)
+	}
+	if got := login.LoginCommand(); !got.Attached || !reflect.DeepEqual(got.Args, []string{"login", "--device-auth"}) {
+		t.Errorf("LoginCommand() = %+v", got)
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := login.ParseStatus(tt.output, tt.code); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("ParseStatus(%q, %d) = %+v, want %+v", tt.output, tt.code, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestAssessCodex(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		in   agent.SignIn
+		line string
+	}{
+		{"chatgpt", agent.SignIn{Method: agent.MethodLogin, NoEnd: true}, "signed in · no end date known"},
+		{"api key", agent.SignIn{Method: agent.MethodStoredKey, NoEnd: true}, "signed in · using an API key"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := agent.Assess("codex", tt.in, at(10))
+			if got.Line != tt.line || len(got.Warnings) != 0 {
+				t.Errorf("Assess(codex, %+v) = %+v, want line %q and no warnings", tt.in, got, tt.line)
+			}
+		})
+	}
+}
+
+func TestOnBoxCountsCodex(t *testing.T) {
+	t.Parallel()
+	bp := blueprint.Blueprint{Tools: map[string]string{"codex": "latest"}, Repos: []blueprint.Repo{{Tools: map[string]string{"claude": "1"}}}}
+	if got, want := agent.OnBox(bp), []string{"claude", "codex"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("OnBox = %v, want %v", got, want)
+	}
+}
+
 func TestClaudeSignInCommands(t *testing.T) {
 	t.Parallel()
 	adapter, _ := agent.Lookup("claude")

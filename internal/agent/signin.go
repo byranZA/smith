@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/byranZA/smith/internal/blueprint"
@@ -20,6 +21,8 @@ const (
 	MethodEnvToken Method = "env_token"
 	// MethodEnvKey is an API key in the environment.
 	MethodEnvKey Method = "env_key"
+	// MethodStoredKey is an API key the CLI itself has stored.
+	MethodStoredKey Method = "stored_key"
 	// MethodNone is no sign-in at all.
 	MethodNone Method = "none"
 	// MethodUnreadable is a status the CLI gave that smith could not read.
@@ -36,6 +39,8 @@ type SignIn struct {
 	// when the CLI reports no end.
 	EarliestEnd time.Time `json:"earliest_end,omitzero"`
 	LatestEnd   time.Time `json:"latest_end,omitzero"`
+	// NoEnd is true when the CLI never reports an end date.
+	NoEnd bool `json:"no_end,omitempty"`
 }
 
 // Login is the optional capability of an Adapter whose CLI has its own
@@ -99,6 +104,33 @@ func (claude) ParseStatus(stdout string, exitCode int) SignIn {
 	}
 }
 
+// LoginCommand runs codex's own login by device code, which needs no browser
+// on the box.
+func (codex) LoginCommand() Command {
+	return Command{Name: "codex", Args: []string{"login", "--device-auth"}, Attached: true}
+}
+
+// StatusCommand asks codex for its sign-in.
+func (codex) StatusCommand() Command {
+	return Command{Name: "codex", Args: []string{"login", "status"}}
+}
+
+// ParseStatus reads `codex login status`, whose text names the sign-in and
+// whose exit is 0 signed in and 1 not. It reports no end date. Codex prints on
+// stderr, so output is whatever the CLI printed.
+func (codex) ParseStatus(output string, exitCode int) SignIn {
+	switch {
+	case exitCode == 0 && strings.HasPrefix(output, "Logged in using ChatGPT"):
+		return SignIn{Method: MethodLogin, NoEnd: true}
+	case exitCode == 0 && strings.HasPrefix(output, "API key configured"):
+		return SignIn{Method: MethodStoredKey, NoEnd: true}
+	case exitCode == 1 && strings.HasPrefix(output, "Not logged in"):
+		return SignIn{Method: MethodNone}
+	default:
+		return SignIn{Method: MethodUnreadable}
+	}
+}
+
 // expiryWarning is how close a login's latest end warns.
 const expiryWarning = 10 * 24 * time.Hour
 
@@ -121,6 +153,8 @@ func Assess(name string, s SignIn, now time.Time) Assessment {
 			Line:     fmt.Sprintf("using %s from the box env", s.EnvVar),
 			Warnings: []string{fmt.Sprintf("%s will use %s from the box env, not a login", name, s.EnvVar)},
 		}
+	case MethodStoredKey:
+		return Assessment{Line: "signed in · using an API key"}
 	case MethodNone:
 		return Assessment{Line: "not signed in"}
 	case MethodUnreadable:
@@ -133,6 +167,9 @@ func Assess(name string, s SignIn, now time.Time) Assessment {
 // assessLogin assesses a stored login against its end window.
 func assessLogin(name string, s SignIn, now time.Time) Assessment {
 	const day = "2 Jan"
+	if s.NoEnd {
+		return Assessment{Line: "signed in · no end date known"}
+	}
 	if s.LatestEnd.IsZero() {
 		return Assessment{Line: "signed in · end unknown, update " + name}
 	}

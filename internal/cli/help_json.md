@@ -46,7 +46,7 @@ The documents:
     unreadable    true when the bindings could not be checked
   agents          each agent on the box that can sign in, as its CLI reports it; absent when none; each has:
     name          the agent's name
-    method        login, env_token, env_key, none or unreadable
+    method        login, stored_key, env_token, env_key, none or unreadable
     earliest_end  when a stored login may end at the soonest; absent when unknown
     latest_end    when a stored login ends at the latest; absent when unknown
 

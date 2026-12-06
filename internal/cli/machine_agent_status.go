@@ -28,7 +28,7 @@ type agentSignIn struct {
 	agent.SignIn
 }
 
-// statusRunner runs an agent's status command, returning its stdout and exit
+// statusRunner runs an agent's status command, returning its stdout (its stderr when stdout is empty) and exit
 // code; a command that cannot start or time out reports a code of -1.
 type statusRunner func(ctx context.Context, cmd agent.Command) (stdout string, exitCode int)
 
@@ -39,9 +39,13 @@ func runStatusCommand(ctx context.Context, cmd agent.Command) (string, int) {
 	defer cancel()
 	proc := exec.CommandContext(ctx, cmd.Name, cmd.Args...) // #nosec G204 -- the adapter names the command.
 	proc.Env = append(os.Environ(), cmd.Env...)
-	var out bytes.Buffer
-	proc.Stdout = &out
+	var out, errOut bytes.Buffer
+	proc.Stdout, proc.Stderr = &out, &errOut
 	err := proc.Run()
+	if out.Len() == 0 {
+		// Codex reports on stderr.
+		out = errOut
+	}
 	var exitErr *exec.ExitError
 	switch {
 	case err == nil:
