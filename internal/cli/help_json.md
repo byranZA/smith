@@ -44,6 +44,11 @@ The documents:
   docker          present unless unreachable; kept apart from the findings:
     ports         each published container binding, with exposed: true when it is beyond loopback
     unreadable    true when the bindings could not be checked
+  agents          each agent on the box that can sign in, as its CLI reports it; absent when none; each has:
+    name          the agent's name
+    method        login, env_token, env_key, none or unreadable
+    earliest_end  when a stored login may end at the soonest; absent when unknown
+    latest_end    when a stored login ends at the latest; absent when unknown
 
 `smith session list`
   schema_version  1

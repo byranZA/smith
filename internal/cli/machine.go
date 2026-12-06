@@ -43,6 +43,7 @@ func newMachineCmd(resolve homeResolver, exec connection.Exec, dialer connection
 		newRenameCmd(resolve, exec),
 		newForgetCmd(resolve),
 		newStageConfigCmd(),
+		newAgentStatusCmd(stagedBlueprint, runStatusCommand),
 	)
 	return cmd
 }
@@ -360,6 +361,7 @@ unreachable included, is an answer and prints one, see "smith help json".
 			report := status.Unreachable(target, gathered.ConnectErr)
 			if gathered.Reachable {
 				report = status.Reconcile(gathered.Marker, gathered.Skew, gathered.MarkerPresent, gathered.Facts)
+				report.Agents = boxAgents(ctx, exec, target, args[0], time.Now())
 			}
 			unreachableBare := !gathered.Reachable && inventory.Unregistered(inv, args[0])
 			switch {

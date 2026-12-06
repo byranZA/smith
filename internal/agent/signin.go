@@ -1,0 +1,170 @@
+package agent
+
+import (
+	"encoding/json"
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/byranZA/smith/internal/blueprint"
+)
+
+// Method is how an agent CLI is signed in, as a fixed token.
+type Method string
+
+// The sign-in methods an agent CLI reports.
+const (
+	// MethodLogin is the CLI's own stored login.
+	MethodLogin Method = "login"
+	// MethodEnvToken is a token in the environment.
+	MethodEnvToken Method = "env_token"
+	// MethodEnvKey is an API key in the environment.
+	MethodEnvKey Method = "env_key"
+	// MethodNone is no sign-in at all.
+	MethodNone Method = "none"
+	// MethodUnreadable is a status the CLI gave that smith could not read.
+	MethodUnreadable Method = "unreadable"
+)
+
+// SignIn is what an agent CLI says its sign-in is.
+type SignIn struct {
+	// Method is how the CLI is signed in.
+	Method Method `json:"method"`
+	// EnvVar names the environment variable in use for an env method.
+	EnvVar string `json:"env_var,omitempty"`
+	// EarliestEnd and LatestEnd bound when a stored login ends; both are zero
+	// when the CLI reports no end.
+	EarliestEnd time.Time `json:"earliest_end,omitzero"`
+	LatestEnd   time.Time `json:"latest_end,omitzero"`
+}
+
+// Login is the optional capability of an Adapter whose CLI has its own
+// sign-in. Like the rest of the adapter it builds commands and parses text,
+// and never starts a process.
+type Login interface {
+	// LoginCommand returns the command that runs the CLI's own login attached
+	// to the operator's terminal.
+	LoginCommand() Command
+	// StatusCommand returns the command that asks the CLI for its sign-in.
+	StatusCommand() Command
+	// ParseStatus reads the status command's stdout and exit code into a sign-in.
+	ParseStatus(stdout string, exitCode int) SignIn
+}
+
+// LoginCommand runs claude's own login, where the operator pastes back a code.
+func (claude) LoginCommand() Command {
+	return Command{Name: "claude", Args: []string{"auth", "login"}, Attached: true}
+}
+
+// StatusCommand asks claude for its sign-in, which spends no model request.
+func (claude) StatusCommand() Command {
+	return Command{Name: "claude", Args: []string{"auth", "status"}}
+}
+
+// ParseStatus reads `claude auth status`: its JSON authMethod and, from
+// claude v2.1.318, loginExpiresAt. It exits 0 signed in and 1 not; any other
+// exit or output it cannot read is unreadable.
+func (claude) ParseStatus(stdout string, exitCode int) SignIn {
+	unreadable := SignIn{Method: MethodUnreadable}
+	if exitCode != 0 && exitCode != 1 {
+		return unreadable
+	}
+	var doc struct {
+		AuthMethod     string `json:"authMethod"`
+		LoginExpiresAt string `json:"loginExpiresAt"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &doc); err != nil {
+		return unreadable
+	}
+	switch doc.AuthMethod {
+	case "claude.ai":
+		in := SignIn{Method: MethodLogin}
+		if doc.LoginExpiresAt == "" {
+			return in
+		}
+		end, err := time.Parse(time.RFC3339, doc.LoginExpiresAt)
+		if err != nil {
+			return unreadable
+		}
+		in.EarliestEnd, in.LatestEnd = end, end
+		return in
+	case "oauth_token":
+		return SignIn{Method: MethodEnvToken, EnvVar: "CLAUDE_CODE_OAUTH_TOKEN"}
+	case "api_key":
+		return SignIn{Method: MethodEnvKey, EnvVar: "ANTHROPIC_API_KEY"}
+	case "none":
+		return SignIn{Method: MethodNone}
+	default:
+		return unreadable
+	}
+}
+
+// expiryWarning is how close a login's latest end warns.
+const expiryWarning = 10 * 24 * time.Hour
+
+// Assessment is how a sign-in is shown: the line, and any warnings.
+type Assessment struct {
+	// Line is the sign-in in one phrase.
+	Line string
+	// Warnings are what the operator should act on, each one sentence.
+	Warnings []string
+}
+
+// Assess turns the sign-in of the agent called name into its line and
+// warnings at time now. It is the one place that wording lives.
+func Assess(name string, s SignIn, now time.Time) Assessment {
+	switch s.Method {
+	case MethodLogin:
+		return assessLogin(name, s, now)
+	case MethodEnvToken, MethodEnvKey:
+		return Assessment{
+			Line:     fmt.Sprintf("using %s from the box env", s.EnvVar),
+			Warnings: []string{fmt.Sprintf("%s will use %s from the box env, not a login", name, s.EnvVar)},
+		}
+	case MethodNone:
+		return Assessment{Line: "not signed in"}
+	case MethodUnreadable:
+		return Assessment{Line: "sign-in could not be read"}
+	default:
+		return Assessment{Line: "sign-in could not be read"}
+	}
+}
+
+// assessLogin assesses a stored login against its end window.
+func assessLogin(name string, s SignIn, now time.Time) Assessment {
+	const day = "2 Jan"
+	if s.LatestEnd.IsZero() {
+		return Assessment{Line: "signed in · end unknown, update " + name}
+	}
+	a := Assessment{}
+	switch {
+	case s.EarliestEnd.IsZero() || s.EarliestEnd.Format(day) == s.LatestEnd.Format(day):
+		a.Line = "signed in · ends " + s.LatestEnd.Format(day)
+	default:
+		a.Line = fmt.Sprintf("signed in · ends between %s and %s", s.EarliestEnd.Format(day), s.LatestEnd.Format(day))
+	}
+	if s.LatestEnd.Sub(now) < expiryWarning {
+		a.Warnings = []string{fmt.Sprintf("%s's sign-in ends soon (%s); renew it with `smith machine auth <box> %s`", name, s.LatestEnd.Format(day), name)}
+	}
+	return a
+}
+
+// OnBox returns the sorted, de-duplicated agents a blueprint's box-level and
+// repo-level tools name whose adapter can sign in.
+func OnBox(b blueprint.Blueprint) []string {
+	var names []string
+	add := func(tools map[string]string) {
+		for name := range tools {
+			adapter, err := Lookup(name)
+			if _, ok := adapter.(Login); err == nil && ok && !slices.Contains(names, name) {
+				names = append(names, name)
+			}
+		}
+	}
+	add(b.Tools)
+	for _, r := range b.Repos {
+		add(r.Tools)
+	}
+	slices.Sort(names)
+	return names
+}
