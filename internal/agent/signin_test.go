@@ -100,6 +100,7 @@ func TestClaudeParseStatus(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			if got := login.ParseStatus(tt.stdout, tt.code); !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("ParseStatus(%q, %d) = %+v, want %+v", tt.stdout, tt.code, got, tt.want)
 			}
@@ -135,6 +136,7 @@ func TestCodexParseStatus(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			if got := login.ParseStatus(tt.output, tt.code); !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("ParseStatus(%q, %d) = %+v, want %+v", tt.output, tt.code, got, tt.want)
 			}
@@ -181,6 +183,7 @@ func TestAssessCodex(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			got := agent.Assess("codex", tt.in, at(10))
 			if got.Line != tt.line || len(got.Warnings) != 0 {
 				t.Errorf("Assess(codex, %+v) = %+v, want line %q and no warnings", tt.in, got, tt.line)
@@ -249,6 +252,7 @@ func TestAssess(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			got := agent.Assess("claude", tt.in, now)
 			want := agent.Assessment{Line: tt.line, Warnings: tt.warnings}
 			if !reflect.DeepEqual(got, want) {
@@ -275,6 +279,7 @@ func TestOnBox(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			if got := agent.OnBox(tt.bp); !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("OnBox(%+v) = %v, want %v", tt.bp, got, tt.want)
 			}
@@ -300,6 +305,7 @@ func TestLoginForRejectsAgentsThatCannotSignInOrAreOffTheBox(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			_, err := agent.LoginFor(bp, tt.agent)
 			if err == nil || !errors.As(err, tt.as) {
 				t.Fatalf("LoginFor(%q) error = %v, want kind %T", tt.agent, err, tt.as)
