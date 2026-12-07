@@ -281,6 +281,28 @@ func TestAgentLoginWithNoAgentAndNoTerminalIsAUsageError(t *testing.T) {
 	}
 }
 
+func TestAgentLoginWithANamedAgentAndNoTerminalIsAUsageError(t *testing.T) {
+	t.Parallel()
+	var ran []string
+	staged := func(hint.Invocation) (blueprint.Blueprint, error) {
+		return blueprint.Blueprint{Tools: map[string]string{"claude": "latest"}}, nil
+	}
+	run := func(_ context.Context, c agent.Command) (string, int) {
+		ran = append(ran, c.Name)
+		return "", 0
+	}
+	cmd := newAgentLoginCmd(staged, run, run, &scriptedTerminal{attended: false})
+	cmd.SetOut(&bytes.Buffer{})
+	cmd.SetErr(&bytes.Buffer{})
+	cmd.SilenceUsage, cmd.SilenceErrors = true, true
+	cmd.SetArgs([]string{"claude"})
+	code := codeFromError(cmd.ExecuteContext(context.Background()))
+
+	if code != 1 || len(ran) != 0 {
+		t.Errorf("exit = %d, ran %v, want 1 and nothing run", code, ran)
+	}
+}
+
 func TestAgentLoginOfferNamesTheAuthCommandForADeclinedAgent(t *testing.T) {
 	t.Parallel()
 	staged := func(hint.Invocation) (blueprint.Blueprint, error) {

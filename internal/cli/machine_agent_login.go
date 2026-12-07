@@ -171,10 +171,10 @@ func newAgentLoginCmd(staged stagedResolver, login loginRunner, status statusRun
 		Short:        "Sign an agent in on this box, then print its sign-in",
 		Args:         cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if !attended(term) {
+				return reportInvalid(cmd, errors.New("no terminal is attached, and signing an agent in needs one: run it from a terminal"))
+			}
 			if len(args) == 0 {
-				if !attended(term) {
-					return reportInvalid(cmd, errors.New("no terminal is attached, and offering a sign-in needs one: run it from a terminal"))
-				}
 				b, err := staged(invocation(cmd, "machine agent-login", args))
 				if err != nil {
 					return err
