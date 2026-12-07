@@ -16,8 +16,7 @@ import (
 // loginOutput is what the fake login prints; tests that set it run serially.
 var loginOutput string
 
-// loginBox runs the on-box agent-login verb against a box carrying claude and pi,
-// whose login exits loginCode and whose status then answers statusJSON.
+// loginBox runs agent-login on a box with claude, codex and pi.
 func loginBox(t *testing.T, loginCode int, statusJSON string, args ...string) (stdout, stderr string, ran []string, code int) {
 	t.Helper()
 	return loginBoxWith(t, map[string]string{"claude": "latest", "codex": "latest", "pi": "latest"}, loginCode, statusJSON, args...)
@@ -187,8 +186,7 @@ func (a *answersTerminal) ReadLine(prompt string) (string, error) {
 	return answer, nil
 }
 
-// offerBox runs agent-login with no agent on a box carrying claude and codex,
-// whose status commands answer from statuses by agent name.
+// offerBox runs agent-login with no agent on a box with claude and codex.
 func offerBox(t *testing.T, term *answersTerminal, statuses map[string]string) (stdout string, ran []string, code int) {
 	t.Helper()
 	staged := func(hint.Invocation) (blueprint.Blueprint, error) {

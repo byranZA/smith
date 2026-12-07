@@ -32,6 +32,14 @@ type agentSignIn struct {
 // code; a command that cannot start or time out reports a code of -1.
 type statusRunner func(ctx context.Context, cmd agent.Command) (stdout string, exitCode int)
 
+// firstNonEmpty returns out, or errOut when out is empty.
+func firstNonEmpty(out, errOut bytes.Buffer) bytes.Buffer {
+	if out.Len() == 0 {
+		return errOut
+	}
+	return out
+}
+
 // runStatusCommand runs cmd the way the loop launches an agent, under mise exec.
 func runStatusCommand(ctx context.Context, cmd agent.Command) (string, int) {
 	ctx, cancel := context.WithTimeout(ctx, agentStatusTimeout)
@@ -42,10 +50,7 @@ func runStatusCommand(ctx context.Context, cmd agent.Command) (string, int) {
 	var out, errOut bytes.Buffer
 	proc.Stdout, proc.Stderr = &out, &errOut
 	err := proc.Run()
-	if out.Len() == 0 {
-		// Codex reports on stderr.
-		out = errOut
-	}
+	out = firstNonEmpty(out, errOut)
 	var exitErr *exec.ExitError
 	switch {
 	case err == nil:

@@ -23,12 +23,9 @@ type setupSignIn struct {
 }
 
 // offerSetupSignIn ends a setup by listing each agent on the box with its
-// sign-in. On a terminal with an agent not signed in it hands the terminal to
-// the box's offer flow, the one `machine auth <box>` runs, which lists them
-// itself, run as a child so setup stays in control of its outcome. Otherwise it prints the `machine auth` command for each agent not
-// signed in. A box with no agent that can sign in gets neither, and nothing
-// here fails the setup, including a login that ends early: the commands to sign
-// in later are printed instead.
+// sign-in. On a terminal it hands over to the box's offer flow, otherwise it
+// prints the `machine auth` command for each agent not signed in. It never
+// fails the setup.
 func offerSetupSignIn(ctx context.Context, exec connection.Exec, w setupSignIn, box, target string, stdout, stderr io.Writer) error {
 	lines := boxAgents(ctx, exec, target, box, time.Now())
 	var missing []string

@@ -9,8 +9,7 @@ import (
 	"github.com/byranZA/smith/internal/connection"
 )
 
-// runAuth drives `machine auth` as an operator on a laptop whose inventory
-// names the box dev.
+// runAuth drives `machine auth` against the inventory box dev.
 func runAuth(t *testing.T, attended bool, ssh *fakeSSHRelay, execer *fakeExec, args ...string) (stderr string, code int) {
 	t.Helper()
 	dir := t.TempDir()

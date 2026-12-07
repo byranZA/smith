@@ -124,8 +124,7 @@ func TestMachineStatusJSONOfAnUnregisteredNameThatDoesNotAnswerPrintsNoDocument(
 	}
 }
 
-// agentBoxSSH is a reachable, fully set-up box whose smith answers the
-// agent-status relay with agentStatus, and fails it when agentFails is set.
+// agentBoxSSH is a set-up box whose agent-status relay answers agentStatus.
 type agentBoxSSH struct {
 	agentStatus string
 	agentFails  bool

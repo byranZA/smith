@@ -116,8 +116,7 @@ func (codex) StatusCommand() Command {
 }
 
 // ParseStatus reads `codex login status`, whose text names the sign-in and
-// whose exit is 0 signed in and 1 not. It reports no end date. Codex prints on
-// stderr, so output is whatever the CLI printed.
+// whose exit is 0 signed in and 1 not. It reports no end date.
 func (codex) ParseStatus(output string, exitCode int) SignIn {
 	switch {
 	case exitCode == 0 && strings.HasPrefix(output, "Logged in using ChatGPT"):

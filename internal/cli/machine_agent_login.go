@@ -159,10 +159,9 @@ func loginAdapter(name string) (agent.Login, error) {
 }
 
 // newAgentLoginCmd builds the hidden `smith machine agent-login [agent]`, the
-// on-box half of `machine auth`. With an agent it runs that agent's own login
-// attached to the terminal it was handed, then prints the sign-in line, with a
-// warning for an env credential that takes precedence over the login. With none
-// it shows every agent's sign-in and offers a login for each not signed in.
+// on-box half of `machine auth`. With an agent it runs that agent's login on
+// the terminal it was handed, then prints the sign-in line. With none it offers
+// a login for each agent not signed in.
 func newAgentLoginCmd(staged stagedResolver, login loginRunner, status statusRunner, term terminal) *cobra.Command {
 	return &cobra.Command{
 		Use:          "agent-login [agent]",
