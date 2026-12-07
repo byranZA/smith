@@ -158,6 +158,7 @@ Smith creates a `smith` user with your SSH key, enables a default-deny firewall,
 
 ```sh
 smith machine status dev                               # drift report; changes nothing
+smith machine auth dev claude                          # sign the agent in on the box
 smith session start dev --repo app --branch spike      # a session of your own
 ```
 
