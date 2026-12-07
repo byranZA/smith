@@ -28,7 +28,7 @@ func TestAgentStatusPrintsEachAgentOnTheBoxSignIn(t *testing.T) {
 	cmd := newAgentStatusCmd(staged, run)
 	cmd.SetOut(&out)
 	cmd.SetArgs(nil)
-	if err := cmd.ExecuteContext(context.Background()); err != nil {
+	if err := cmd.ExecuteContext(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 

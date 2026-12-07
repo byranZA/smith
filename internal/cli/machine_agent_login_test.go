@@ -43,7 +43,7 @@ func loginBoxWith(t *testing.T, tools map[string]string, loginCode int, statusJS
 	cmd.SetErr(&errBuf)
 	cmd.SilenceUsage, cmd.SilenceErrors = true, true
 	cmd.SetArgs(args)
-	code = codeFromError(cmd.ExecuteContext(context.Background()))
+	code = codeFromError(cmd.ExecuteContext(t.Context()))
 	return out.String(), errBuf.String(), ran, code
 }
 
@@ -210,7 +210,7 @@ func offerBox(t *testing.T, term *answersTerminal, statuses map[string]string) (
 	cmd.SetErr(io.Discard)
 	cmd.SilenceUsage, cmd.SilenceErrors = true, true
 	cmd.SetArgs(nil)
-	code = codeFromError(cmd.ExecuteContext(context.Background()))
+	code = codeFromError(cmd.ExecuteContext(t.Context()))
 	return out.String(), ran, code
 }
 
@@ -295,7 +295,7 @@ func TestAgentLoginWithANamedAgentAndNoTerminalIsAUsageError(t *testing.T) {
 	cmd.SetErr(&bytes.Buffer{})
 	cmd.SilenceUsage, cmd.SilenceErrors = true, true
 	cmd.SetArgs([]string{"claude"})
-	code := codeFromError(cmd.ExecuteContext(context.Background()))
+	code := codeFromError(cmd.ExecuteContext(t.Context()))
 
 	if code != 1 || len(ran) != 0 {
 		t.Errorf("exit = %d, ran %v, want 1 and nothing run", code, ran)
@@ -318,7 +318,7 @@ func TestAgentLoginOfferNamesTheAuthCommandForADeclinedAgent(t *testing.T) {
 		cmd.SilenceUsage, cmd.SilenceErrors = true, true
 		cmd.SetArgs([]string{"--" + relayedBoxFlag, "dev"})
 
-		code := codeFromError(cmd.ExecuteContext(context.Background()))
+		code := codeFromError(cmd.ExecuteContext(t.Context()))
 
 		if code != 0 || !strings.Contains(out.String(), "sign codex in later: smith machine auth dev codex\n") {
 			t.Errorf("answer %q: exit = %d, stdout = %q, want 0 and the auth command for codex", answer, code, out.String())
