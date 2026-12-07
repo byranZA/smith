@@ -3,6 +3,8 @@ package cli
 import (
 	"bytes"
 	"context"
+	"io"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -35,7 +37,7 @@ func loginBoxWith(t *testing.T, tools map[string]string, loginCode int, statusJS
 		ran = append(ran, "status "+c.Name+" "+strings.Join(c.Args, " "))
 		return statusJSON, 0
 	}
-	cmd := newAgentLoginCmd(staged, login, status)
+	cmd := newAgentLoginCmd(staged, login, status, &scriptedTerminal{attended: true})
 	var out, errBuf bytes.Buffer
 	cmd.SetOut(&out)
 	cmd.SetErr(&errBuf)
@@ -163,5 +165,118 @@ func TestAgentLoginThatFailsOtherwiseForCodexJustSaysStillNotSignedIn(t *testing
 
 	if want := "codex login did not finish: codex is still not signed in\n"; code != 1 || stderr != want {
 		t.Errorf("exit = %d, stderr = %q, want 1 and %q", code, stderr, want)
+	}
+}
+
+// answersTerminal answers each prompt with the next canned line.
+type answersTerminal struct {
+	attended bool
+	answers  []string
+	prompts  []string
+}
+
+func (a *answersTerminal) Attended() bool { return a.attended }
+
+func (a *answersTerminal) ReadLine(prompt string) (string, error) {
+	a.prompts = append(a.prompts, prompt)
+	if len(a.answers) == 0 {
+		return "", io.EOF
+	}
+	answer := a.answers[0]
+	a.answers = a.answers[1:]
+	return answer, nil
+}
+
+// offerBox runs agent-login with no agent on a box carrying claude and codex,
+// whose status commands answer from statuses by agent name.
+func offerBox(t *testing.T, term *answersTerminal, statuses map[string]string) (stdout string, ran []string, code int) {
+	t.Helper()
+	staged := func(hint.Invocation) (blueprint.Blueprint, error) {
+		return blueprint.Blueprint{Tools: map[string]string{"claude": "latest", "codex": "latest"}}, nil
+	}
+	login := func(_ context.Context, c agent.Command) (string, int) {
+		ran = append(ran, "login "+c.Name)
+		return "", 0
+	}
+	status := func(_ context.Context, c agent.Command) (string, int) {
+		ran = append(ran, "status "+c.Name)
+		if strings.HasPrefix(statuses[c.Name], "Not logged in") {
+			return statuses[c.Name], 1
+		}
+		return statuses[c.Name], 0
+	}
+	cmd := newAgentLoginCmd(staged, login, status, term)
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetErr(io.Discard)
+	cmd.SilenceUsage, cmd.SilenceErrors = true, true
+	cmd.SetArgs(nil)
+	code = codeFromError(cmd.ExecuteContext(context.Background()))
+	return out.String(), ran, code
+}
+
+const (
+	claudeSignedIn  = `{"authMethod":"claude.ai"}`
+	claudeSignedOut = `{"authMethod":"none"}`
+	codexSignedOut  = "Not logged in"
+)
+
+func TestAgentLoginWithNoAgentOffersOnlyTheAgentsNotSignedIn(t *testing.T) {
+	t.Parallel()
+	term := &answersTerminal{attended: true, answers: []string{"y"}}
+
+	stdout, ran, code := offerBox(t, term, map[string]string{"claude": claudeSignedIn, "codex": codexSignedOut})
+
+	if code != 0 {
+		t.Fatalf("exit = %d, want 0", code)
+	}
+	if want := "claude: signed in · end unknown, update claude\ncodex: not signed in\n"; !strings.HasPrefix(stdout, want) {
+		t.Errorf("stdout = %q, want it to start with %q", stdout, want)
+	}
+	if want := []string{"Sign codex in now? [y/N] "}; !reflect.DeepEqual(term.prompts, want) {
+		t.Errorf("prompts = %q, want %q", term.prompts, want)
+	}
+	if want := []string{"status claude", "status codex", "login codex", "status codex"}; !reflect.DeepEqual(ran, want) {
+		t.Errorf("ran %v, want %v", ran, want)
+	}
+}
+
+func TestAgentLoginWithNoAgentMovesOnWhenAnOfferIsDeclined(t *testing.T) {
+	t.Parallel()
+	term := &answersTerminal{attended: true, answers: []string{"n", "y"}}
+
+	_, ran, code := offerBox(t, term, map[string]string{"claude": claudeSignedOut, "codex": codexSignedOut})
+
+	if code != 0 {
+		t.Fatalf("exit = %d, want 0", code)
+	}
+	if want := []string{"status claude", "status codex", "login codex", "status codex"}; !reflect.DeepEqual(ran, want) {
+		t.Errorf("ran %v, want %v", ran, want)
+	}
+}
+
+func TestAgentLoginWithNoAgentAndEveryAgentSignedInRunsNoLogin(t *testing.T) {
+	t.Parallel()
+	term := &answersTerminal{attended: true}
+
+	_, ran, code := offerBox(t, term, map[string]string{"claude": claudeSignedIn, "codex": "Logged in using ChatGPT"})
+
+	if code != 0 {
+		t.Fatalf("exit = %d, want 0", code)
+	}
+	if want := []string{"status claude", "status codex"}; !reflect.DeepEqual(ran, want) {
+		t.Errorf("ran %v, want %v", ran, want)
+	}
+	if len(term.prompts) != 0 {
+		t.Errorf("prompts = %q, want none", term.prompts)
+	}
+}
+
+func TestAgentLoginWithNoAgentAndNoTerminalIsAUsageError(t *testing.T) {
+	t.Parallel()
+	_, ran, code := offerBox(t, &answersTerminal{}, map[string]string{"claude": claudeSignedOut})
+
+	if code != 1 || len(ran) != 0 {
+		t.Errorf("exit = %d, ran %v, want 1 and nothing run", code, ran)
 	}
 }

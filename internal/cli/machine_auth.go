@@ -32,7 +32,7 @@ type authWiring struct {
 // the operator's terminal, and the box's smith prints the sign-in afterwards.
 func newAuthCmd(w authWiring) *cobra.Command {
 	return &cobra.Command{
-		Use:         "auth <box> <agent>",
+		Use:         "auth <box> [agent]",
 		Annotations: verbTraits(true, false, true),
 		Short:       "Sign a coding agent in on a box, on your terminal",
 		Long: help(`Run an agent's own login on the box, attached to this terminal, and then
@@ -42,12 +42,17 @@ takes a credential in the box env instead. An ANTHROPIC_API_KEY or
 CLAUDE_CODE_OAUTH_TOKEN in the box env takes precedence over the login, which
 it warns of and still succeeds.
 
+With no agent named, it shows each agent on the box's sign-in and offers to sign
+in each one that is not signed in, one at a time. When every agent is signed in
+it runs no login.
+
 A login that exits unsuccessfully exits non-zero, saying the agent is still not
 signed in.`, handsOverHelp) + "\n\n" + exits(0, 1, 3, 4, 5, 6),
-		Example: `  smith machine auth dev claude`,
-		Args:    cobra.ExactArgs(2),
+		Example: `  smith machine auth dev claude
+  smith machine auth dev`,
+		Args: cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			box, name := args[0], args[1]
+			box := args[0]
 			if !attended(w.term) {
 				return reportInvalid(cmd, errors.New("no terminal is attached, and machine auth hands one over to the agent's login: run it from a terminal"))
 			}
@@ -55,7 +60,7 @@ signed in.`, handsOverHelp) + "\n\n" + exits(0, 1, 3, 4, 5, 6),
 			if err != nil {
 				return reportInvalid(cmd, err)
 			}
-			verb := relay.Verb{Target: target, Box: box, Version: w.version, Args: []string{"machine", "agent-login", name}}
+			verb := relay.Verb{Target: target, Box: box, Version: w.version, Args: append([]string{"machine", "agent-login"}, args[1:]...)}
 			run := func() error {
 				return relay.Connect(cmd.Context(), w.ssh, w.connect, verb, nil, cmd.ErrOrStderr())
 			}

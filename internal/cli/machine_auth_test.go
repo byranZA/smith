@@ -83,3 +83,28 @@ func TestMachineAuthOnAnUnreachableBoxFailsAsAConnectionFailure(t *testing.T) {
 		t.Errorf("stderr is empty, want the connection failure said")
 	}
 }
+
+func TestMachineAuthWithNoAgentRelaysTheOfferToTheBox(t *testing.T) {
+	t.Parallel()
+	execer := &fakeExec{}
+
+	stderr, code := runAuth(t, true, &fakeSSHRelay{}, execer, "dev")
+
+	if code != 0 {
+		t.Fatalf("exit = %d, want 0 (stderr: %s)", code, stderr)
+	}
+	if line := execer.line(t); !strings.Contains(line, "'machine' 'agent-login'; fi") {
+		t.Errorf("exec argv = %q, want it to end with the agent-login verb and no agent", line)
+	}
+}
+
+func TestMachineAuthWithNoAgentAndNoTerminalIsAUsageError(t *testing.T) {
+	t.Parallel()
+	ssh, execer := &fakeSSHRelay{}, &fakeExec{}
+
+	_, code := runAuth(t, false, ssh, execer, "dev")
+
+	if code != 1 || len(ssh.calls) != 0 || len(execer.calls) != 0 {
+		t.Errorf("exit = %d, ssh %v, exec %v, want 1 and nothing launched", code, ssh.calls, execer.calls)
+	}
+}

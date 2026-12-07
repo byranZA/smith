@@ -19,6 +19,7 @@ import (
 	"github.com/byranZA/smith/internal/inventory"
 	"github.com/byranZA/smith/internal/marker"
 	"github.com/byranZA/smith/internal/provider"
+	"github.com/byranZA/smith/internal/secret"
 	"github.com/byranZA/smith/internal/shipped"
 	"github.com/byranZA/smith/internal/status"
 	"github.com/byranZA/smith/internal/tailscale"
@@ -44,7 +45,7 @@ func newMachineCmd(resolve homeResolver, exec connection.Exec, dialer connection
 		newForgetCmd(resolve),
 		newStageConfigCmd(),
 		newAgentStatusCmd(stagedBlueprint, runStatusCommand),
-		newAgentLoginCmd(stagedBlueprint, runLoginCommand, runStatusCommand),
+		newAgentLoginCmd(stagedBlueprint, runLoginCommand, runStatusCommand, secret.NewStdTerminal()),
 	)
 	return cmd
 }
