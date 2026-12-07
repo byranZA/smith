@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -12,14 +13,19 @@ import (
 const agentsBothOut = `[{"name":"claude","method":"none"},{"name":"codex","method":"login","no_end":true}]`
 
 // runSetupSigningIn runs `machine setup` for a box answering with the given agent status, on a terminal or not.
-func runSetupSigningIn(t *testing.T, attended bool, agentStatus string) (stdout, stderr string, execer *fakeExec, code int) {
+func runSetupSigningIn(t *testing.T, attended bool, agentStatus string) (stdout, stderr string, box *setupSSH, code int) {
+	t.Helper()
+	return runSetupSigningInBox(t, attended, &setupSSH{agentStatus: agentStatus})
+}
+
+// runSetupSigningInBox is runSetupSigningIn against a box the test has shaped.
+func runSetupSigningInBox(t *testing.T, attended bool, box *setupSSH) (stdout, stderr string, _ *setupSSH, code int) {
 	t.Helper()
 	dir := t.TempDir()
-	execer = &fakeExec{}
 	cmd := newSetupCmd(
 		func() (config.Home, error) { return config.NewHome(dir), nil },
-		&setupSSH{agentStatus: agentStatus},
-		setupSignIn{connect: execer, term: &scriptedTerminal{attended: attended}},
+		box,
+		setupSignIn{term: &scriptedTerminal{attended: attended}},
 	)
 	var out, errBuf bytes.Buffer
 	cmd.SetOut(&out)
@@ -27,7 +33,7 @@ func runSetupSigningIn(t *testing.T, attended bool, agentStatus string) (stdout,
 	cmd.SilenceUsage, cmd.SilenceErrors = true, true
 	cmd.SetArgs([]string{"--smith-version", "0.2.0", "--name", "dev", "root@203.0.113.10"})
 	code = codeFromError(cmd.Execute())
-	return out.String(), errBuf.String(), execer, code
+	return out.String(), errBuf.String(), box, code
 }
 
 func TestSetupOnATerminalHandsItToTheBoxOfferWhenAnAgentIsNotSignedIn(t *testing.T) {
@@ -36,8 +42,9 @@ func TestSetupOnATerminalHandsItToTheBoxOfferWhenAnAgentIsNotSignedIn(t *testing
 	if code != 0 {
 		t.Fatalf("exit = %d, want 0 (stderr: %s)", code, stderr)
 	}
-	if line := execer.line(t); !strings.Contains(line, "'machine' 'agent-login'") || strings.Contains(line, "'agent-login' '") {
-		t.Errorf("exec argv = %q, want the box's agent-login with no agent named", line)
+	logins := execer.logins()
+	if len(logins) != 1 || !strings.Contains(logins[0], "'machine' 'agent-login'") || strings.Contains(logins[0], "'agent-login' '") {
+		t.Errorf("logins = %q, want one agent-login with no agent named", logins)
 	}
 }
 
@@ -47,8 +54,8 @@ func TestSetupWithNoTerminalListsSignInsAndNamesTheAuthCommandPerMissingAgent(t 
 	if code != 0 {
 		t.Fatalf("exit = %d, want 0 (stderr: %s)", code, stderr)
 	}
-	if len(execer.calls) != 0 {
-		t.Errorf("exec %v, want the terminal never handed over", execer.calls)
+	if len(execer.logins()) != 0 {
+		t.Errorf("logins %v, want the terminal never handed over", execer.logins())
 	}
 	for _, want := range []string{"claude: not signed in\n", "codex: signed in", "smith machine auth dev claude\n"} {
 		if !strings.Contains(stdout, want) {
@@ -63,8 +70,8 @@ func TestSetupWithNoTerminalListsSignInsAndNamesTheAuthCommandPerMissingAgent(t 
 func TestSetupOnATerminalWithEveryAgentSignedInOffersNothing(t *testing.T) {
 	stdout, _, execer, code := runSetupSigningIn(t, true, `[{"name":"codex","method":"login","no_end":true}]`)
 
-	if code != 0 || len(execer.calls) != 0 {
-		t.Errorf("exit = %d, exec %v, want 0 and no login handed over", code, execer.calls)
+	if code != 0 || len(execer.logins()) != 0 {
+		t.Errorf("exit = %d, exec %v, want 0 and no login handed over", code, execer.logins())
 	}
 	if !strings.Contains(stdout, "codex: signed in") || strings.Contains(stdout, "machine auth") {
 		t.Errorf("stdout = %q, want codex's sign-in listed and no auth command", stdout)
@@ -83,8 +90,8 @@ func TestSetupWarnsOfAClaudeLoginEndingSoon(t *testing.T) {
 func TestSetupOnABoxWithNoLoginAgentOffersNothing(t *testing.T) {
 	stdout, _, execer, code := runSetupSigningIn(t, true, `[]`)
 
-	if code != 0 || len(execer.calls) != 0 || strings.Contains(stdout, "machine auth") {
-		t.Errorf("exit = %d, exec %v, stdout %q, want 0 and no offer", code, execer.calls, stdout)
+	if code != 0 || len(execer.logins()) != 0 || strings.Contains(stdout, "machine auth") {
+		t.Errorf("exit = %d, exec %v, stdout %q, want 0 and no offer", code, execer.logins(), stdout)
 	}
 }
 
@@ -93,7 +100,7 @@ func TestSetupWithATargetStillListsSignInsOverTheReachedAddress(t *testing.T) {
 	cmd := newSetupCmd(
 		func() (config.Home, error) { return config.NewHome(dir), nil },
 		&setupSSH{agentStatus: agentsBothOut},
-		setupSignIn{connect: &fakeExec{}, term: &scriptedTerminal{attended: false}},
+		setupSignIn{term: &scriptedTerminal{attended: false}},
 	)
 	var out, errBuf bytes.Buffer
 	cmd.SetOut(&out)
@@ -106,4 +113,29 @@ func TestSetupWithATargetStillListsSignInsOverTheReachedAddress(t *testing.T) {
 	if !strings.Contains(out.String(), "smith machine auth dev claude") {
 		t.Errorf("stdout = %q, want the auth command for claude", out.String())
 	}
+}
+
+func TestSetupStillSucceedsAndNamesTheAuthCommandWhenTheOfferEndsEarly(t *testing.T) {
+	stdout, stderr, box, code := runSetupSigningInBox(t, true, &setupSSH{agentStatus: agentsBothOut, loginErr: errors.New("connection dropped")})
+
+	if code != 0 {
+		t.Fatalf("exit = %d, want 0 (stderr: %s)", code, stderr)
+	}
+	if len(box.logins()) != 1 {
+		t.Errorf("logins = %q, want the offer attempted once", box.logins())
+	}
+	if !strings.Contains(stdout, "smith machine auth dev claude\n") {
+		t.Errorf("stdout = %q, want the later auth command", stdout)
+	}
+}
+
+// logins are the agent-login commands the box was handed.
+func (s *setupSSH) logins() []string {
+	var out []string
+	for _, c := range s.commands {
+		if strings.Contains(c, "'agent-login'") {
+			out = append(out, c)
+		}
+	}
+	return out
 }

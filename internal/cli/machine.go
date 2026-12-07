@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -36,7 +37,7 @@ func newMachineCmd(resolve homeResolver, exec connection.Exec, dialer connection
 	}
 	cmd.AddCommand(
 		newCreateCmd(resolve, exec, dialer, clock),
-		newSetupCmd(resolve, exec, setupSignIn{connect: connection.System(), term: secret.NewStdTerminal()}),
+		newSetupCmd(resolve, exec, setupSignIn{stdin: os.Stdin, term: secret.NewStdTerminal()}),
 		newStatusCmd(resolve, exec),
 		newListCmd(resolve, exec),
 		newAddCmd(resolve, exec),

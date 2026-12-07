@@ -14,10 +14,10 @@ import (
 )
 
 // setupSignIn is what the end of `machine setup` offers a sign-in through: the
-// operator's terminal, and the exec that hands it to the box's login.
+// operator's terminal, and the input handed to the box's login.
 type setupSignIn struct {
-	// connect replaces smith with ssh, handing the terminal to the box.
-	connect relay.Execer
+	// stdin is the operator's terminal input, handed to the box's login.
+	stdin io.Reader
 	// term is the operator's own terminal.
 	term terminal
 }
@@ -25,9 +25,10 @@ type setupSignIn struct {
 // offerSetupSignIn ends a setup by listing each agent on the box with its
 // sign-in. On a terminal with an agent not signed in it hands the terminal to
 // the box's offer flow, the one `machine auth <box>` runs, which lists them
-// itself. Otherwise it prints the `machine auth` command for each agent not
+// itself, run as a child so setup stays in control of its outcome. Otherwise it prints the `machine auth` command for each agent not
 // signed in. A box with no agent that can sign in gets neither, and nothing
-// here fails the setup.
+// here fails the setup, including a login that ends early: the commands to sign
+// in later are printed instead.
 func offerSetupSignIn(ctx context.Context, exec connection.Exec, w setupSignIn, box, target string, stdout, stderr io.Writer) error {
 	lines := boxAgents(ctx, exec, target, box, time.Now())
 	var missing []string
@@ -38,7 +39,7 @@ func offerSetupSignIn(ctx context.Context, exec connection.Exec, w setupSignIn, 
 	}
 	if attended(w.term) && len(missing) > 0 {
 		verb := relay.Verb{Target: target, Box: box, Version: resolveVersion(), Args: []string{"machine", "agent-login"}}
-		if err := relay.Connect(ctx, exec, w.connect, verb, nil, stderr); err == nil {
+		if err := relay.Attach(ctx, exec, verb, w.stdin, stdout, stderr); err == nil {
 			return nil
 		}
 	}
