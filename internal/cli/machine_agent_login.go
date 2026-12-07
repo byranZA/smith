@@ -17,16 +17,6 @@ import (
 	"github.com/byranZA/smith/internal/provider"
 )
 
-// codexDeviceAuthTimeout is what codex prints when no code was ever accepted,
-// which is all it shows when device code sign-in is off in ChatGPT.
-const codexDeviceAuthTimeout = "device auth timed out"
-
-// codexDeviceAuthOff is the stop message for a codex device login that timed
-// out: how to enable the setting, and the box-only auth.json fallback.
-const codexDeviceAuthOff = `codex login did not finish: codex is still not signed in.
-Codex does not say when device code sign-in is turned off in your ChatGPT account, and a code that is never accepted ends this way. To enable it, open https://chatgpt.com/settings/security and turn on "Enable device code sign-in for Codex, Excel, PowerPoint, and Word", then run this again.
-Or sign in with an auth.json made for this box alone: run "CODEX_HOME=<dir> codex login" on your machine and place <dir>/auth.json on the box with "mode: once". That makes it an agent credential, not an agent login`
-
 // loginRunner runs an agent's attached login command on the terminal this
 // process holds, returning its exit code and everything it printed; a command
 // that cannot start reports -1.
@@ -78,8 +68,8 @@ func printSignIn(cmd *cobra.Command, name string, assessed agent.Assessment) err
 // exits unsuccessfully is a usage error saying the agent is still not signed in.
 func signInAgent(cmd *cobra.Command, name string, signer agent.Login, login loginRunner, status statusRunner, clock provider.Clock) error {
 	if printed, code := login(cmd.Context(), signer.LoginCommand()); code != 0 {
-		if name == "codex" && strings.Contains(printed, codexDeviceAuthTimeout) {
-			return reportInvalid(cmd, errors.New(codexDeviceAuthOff))
+		if diagnostic := signer.LoginFailure(printed); diagnostic != "" {
+			return reportInvalid(cmd, errors.New(diagnostic))
 		}
 		return reportInvalid(cmd, fmt.Errorf("%s login did not finish: %s is still not signed in", name, name))
 	}

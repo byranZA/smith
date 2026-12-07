@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -340,4 +341,45 @@ func TestStatusesReadsEachAgentOnTheBoxInNameOrder(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Statuses = %+v, want %+v", got, want)
 	}
+}
+
+func TestCodexLoginFailureExplainsDeviceCodeSetting(t *testing.T) {
+	t.Parallel()
+	got := codexLogin(t).LoginFailure("waiting...\nError: device auth timed out after 15 minutes\n")
+	for _, want := range []string{
+		"codex login did not finish: codex is still not signed in.",
+		"https://chatgpt.com/settings/security",
+		"CODEX_HOME=<dir> codex login",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("LoginFailure() = %q, want it to contain %q", got, want)
+		}
+	}
+}
+
+func TestCodexLoginFailureOtherOutputHasNoDiagnostic(t *testing.T) {
+	t.Parallel()
+	if got := codexLogin(t).LoginFailure("network unreachable"); got != "" {
+		t.Errorf("LoginFailure() = %q, want empty", got)
+	}
+}
+
+func TestClaudeLoginFailureHasNoDiagnostic(t *testing.T) {
+	t.Parallel()
+	if got := claudeLogin(t).LoginFailure("device auth timed out"); got != "" {
+		t.Errorf("LoginFailure() = %q, want empty", got)
+	}
+}
+
+func claudeLogin(t *testing.T) agent.Login {
+	t.Helper()
+	adapter, err := agent.Lookup("claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	login, ok := adapter.(agent.Login)
+	if !ok {
+		t.Fatal("claude adapter has no sign-in capability")
+	}
+	return login
 }

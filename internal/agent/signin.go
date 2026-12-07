@@ -51,6 +51,10 @@ type Login interface {
 	// LoginCommand returns the command that runs the CLI's own login attached
 	// to the operator's terminal.
 	LoginCommand() Command
+	// LoginFailure reads everything an unsuccessful login printed and returns
+	// the diagnostic that explains it, or "" when the CLI's output has no
+	// known cause.
+	LoginFailure(output string) string
 	// StatusCommand returns the command that asks the CLI for its sign-in.
 	StatusCommand() Command
 	// ParseStatus reads the status command's stdout and exit code into a sign-in.
@@ -61,6 +65,9 @@ type Login interface {
 func (claude) LoginCommand() Command {
 	return Command{Name: "claude", Args: []string{"auth", "login"}, Attached: true}
 }
+
+// LoginFailure has no diagnostic: claude's login failures have no known cause.
+func (claude) LoginFailure(string) string { return "" }
 
 // StatusCommand asks claude for its sign-in, which spends no model request.
 func (claude) StatusCommand() Command {
@@ -109,6 +116,25 @@ func (claude) ParseStatus(stdout string, exitCode int) SignIn {
 // on the box.
 func (codex) LoginCommand() Command {
 	return Command{Name: "codex", Args: []string{"login", "--device-auth"}, Attached: true}
+}
+
+// codexDeviceAuthTimeout is what codex prints when no code was ever accepted,
+// which is all it shows when device code sign-in is off in ChatGPT.
+const codexDeviceAuthTimeout = "device auth timed out"
+
+// codexDeviceAuthOff is the diagnostic for a codex device login that timed
+// out: how to enable the setting, and the box-only auth.json fallback.
+const codexDeviceAuthOff = `codex login did not finish: codex is still not signed in.
+Codex does not say when device code sign-in is turned off in your ChatGPT account, and a code that is never accepted ends this way. To enable it, open https://chatgpt.com/settings/security and turn on "Enable device code sign-in for Codex, Excel, PowerPoint, and Word", then run this again.
+Or sign in with an auth.json made for this box alone: run "CODEX_HOME=<dir> codex login" on your machine and place <dir>/auth.json on the box with "mode: once". That makes it an agent credential, not an agent login`
+
+// LoginFailure recognises the device login that timed out and explains the
+// ChatGPT setting behind it.
+func (codex) LoginFailure(output string) string {
+	if strings.Contains(output, codexDeviceAuthTimeout) {
+		return codexDeviceAuthOff
+	}
+	return ""
 }
 
 // StatusCommand asks codex for its sign-in.
