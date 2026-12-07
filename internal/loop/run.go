@@ -204,6 +204,10 @@ type Loop struct {
 	// Hostname names the machine the loop runs on, for the comment on a
 	// skipped task; nil leaves it unknown.
 	Hostname func() (string, error)
+	// Box is the box as the operator named it when the run was relayed, empty
+	// when it was typed on the box; the sign-in fix in a broken-agent report
+	// names it.
+	Box string
 	// Recorder keeps how each unattended run ended; nil keeps it nowhere.
 	Recorder Recorder
 	// ToolsDir is the directory the smith tools' sockets are served in, one
@@ -282,6 +286,10 @@ type Broken struct {
 	Task    tracker.Task
 	Failure error
 	Machine string
+	// Box is the box as the operator named it when the run was relayed, empty
+	// when it was typed on the box. Unlike Machine it is a name the operator's
+	// inventory resolves.
+	Box string
 	// Agent is the name of the agent that failed.
 	Agent string
 	// Review reports that Task is the issue under review, not a task: the
@@ -489,7 +497,7 @@ func (l Loop) brokenOn(outcome Outcome, task tracker.Task, agentName string, fai
 	if err := l.warnIf(err, "could not read this machine's hostname"); err != nil {
 		return Outcome{}, err
 	}
-	outcome.Broken = &Broken{Task: task, Failure: failure, Machine: host, Agent: agentName, Review: review}
+	outcome.Broken = &Broken{Task: task, Failure: failure, Machine: host, Box: l.Box, Agent: agentName, Review: review}
 	return outcome, nil
 }
 

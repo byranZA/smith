@@ -98,7 +98,7 @@ func TestAnAgentBrokenRunPostsItsStopReportNamingTheTaskTheErrorAndTheMachine(t 
 	}
 
 	report := "spec #42 stopped: the agent failed on every attempt at #43 (run claude: exit status 1); check that the agent runs on box-1\n" +
-		"  if this is a sign-in problem, `smith machine auth box-1 claude` fixes it\n" +
+		"  if this is a sign-in problem, `smith machine auth <box> claude` fixes it\n" +
 		"  available: #43, #44\n" +
 		"work branch: smith/42-spec\n"
 	want := []string{"smith stopped its run of this spec: **agent broken**.\n\n```text\n" + report + "```\n"}
@@ -120,7 +120,7 @@ func TestAnAgentBrokenRunOnAnAgentThatCannotStartSaysSo(t *testing.T) {
 	}
 
 	want := []string{"spec #42 stopped: the agent could not be started on #43 (run claude: agent not started: exec: \"claude\": executable file not found in $PATH); check that the agent runs on box-1\n" +
-		"  if this is a sign-in problem, `smith machine auth box-1 claude` fixes it\n" +
+		"  if this is a sign-in problem, `smith machine auth <box> claude` fixes it\n" +
 		"  available: #43\n" +
 		"work branch: smith/42-spec\n"}
 	if !reflect.DeepEqual(r.reports, want) {
@@ -201,7 +201,7 @@ func TestAnAgentBrokenRunKeepsWhereEachTaskItSkippedWasLeft(t *testing.T) {
 			outcome, err := l.Run(t.Context(), 42)
 
 			report := "spec #42 stopped: " + tt.reason + "; check that the agent runs on box-1\n" +
-				"  if this is a sign-in problem, `smith machine auth box-1 claude` fixes it\n" +
+				"  if this is a sign-in problem, `smith machine auth <box> claude` fixes it\n" +
 				"  available: #44\n" +
 				"  skipped after 2 attempts: #43\n" +
 				"  #43 left in /bench/43: the agent was killed (likely out of memory)\n" +
@@ -217,7 +217,7 @@ func TestAnAgentBrokenRunKeepsWhereEachTaskItSkippedWasLeft(t *testing.T) {
 func TestBrokenReportNamesTheSignInFixForAnAgentThatCanLogIn(t *testing.T) {
 	t.Parallel()
 	for _, name := range []string{"claude", "codex"} {
-		outcome := loop.Outcome{Broken: &loop.Broken{Task: tracker.Task{Number: 43}, Failure: errExit, Machine: "box1", Agent: name}}
+		outcome := loop.Outcome{Broken: &loop.Broken{Task: tracker.Task{Number: 43}, Failure: errExit, Machine: "host-1", Box: "box1", Agent: name}}
 
 		got := outcome.Report("spec #42", loop.Limits{MaxAttempts: 2})
 
@@ -234,5 +234,28 @@ func TestBrokenReportHasNoSignInLineForAnAgentWithoutALogin(t *testing.T) {
 
 	if got := outcome.Report("spec #42", loop.Limits{MaxAttempts: 2}); strings.Contains(got, "sign-in") {
 		t.Errorf("Report() = %q, want no sign-in line for pi", got)
+	}
+}
+
+func TestBrokenReportNamesTheBoxNotTheHostnameInTheSignInFix(t *testing.T) {
+	t.Parallel()
+	outcome := loop.Outcome{Broken: &loop.Broken{Task: tracker.Task{Number: 43}, Failure: errExit, Machine: "renamed-host", Box: "dev box", Agent: "claude"}}
+
+	got := outcome.Report("spec #42", loop.Limits{MaxAttempts: 2})
+
+	if want := "`smith machine auth 'dev box' claude`"; !strings.Contains(got, want) {
+		t.Errorf("Report() = %q, want it to contain %q", got, want)
+	}
+	if !strings.Contains(got, "check that the agent runs on renamed-host") {
+		t.Errorf("Report() = %q, want the diagnostic line to keep the hostname", got)
+	}
+}
+
+func TestBrokenReportSignInFixLeavesTheBoxToChooseWhenItIsUnknown(t *testing.T) {
+	t.Parallel()
+	outcome := loop.Outcome{Broken: &loop.Broken{Task: tracker.Task{Number: 43}, Failure: errExit, Machine: "host-1", Agent: "codex"}}
+
+	if got, want := outcome.Report("spec #42", loop.Limits{MaxAttempts: 2}), "`smith machine auth <box> codex`"; !strings.Contains(got, want) {
+		t.Errorf("Report() = %q, want it to contain %q", got, want)
 	}
 }

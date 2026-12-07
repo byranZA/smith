@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/byranZA/smith/internal/agent"
+	"github.com/byranZA/smith/internal/hint"
 	"github.com/byranZA/smith/internal/tailbuf"
 	"github.com/byranZA/smith/internal/tracker"
 )
@@ -152,7 +153,11 @@ func (b Broken) signInLine() string {
 	if _, ok := adapter.(agent.Login); !ok {
 		return ""
 	}
-	return fmt.Sprintf("  if this is a sign-in problem, `smith machine auth %s %s` fixes it\n", b.Machine, b.Agent)
+	command := fmt.Sprintf("smith machine auth <box> %s", b.Agent)
+	if b.Box != "" {
+		command = hint.Invocation{Box: b.Box}.Command("machine auth", b.Agent)
+	}
+	return fmt.Sprintf("  if this is a sign-in problem, `%s` fixes it\n", command)
 }
 
 // cause says how the agent failed on the task the run stopped on, with its

@@ -480,7 +480,7 @@ started again.`, "With nobody at the terminal, --interactive refuses at once, na
 			if err != nil {
 				return reportInvalid(cmd, err)
 			}
-			l := loop.Loop{Recorder: recorder, Progress: cmd.ErrOrStderr(), Limits: limits, Launcher: w.launcher, Preparer: w.preparer, Hostname: w.hostname}
+			l := loop.Loop{Recorder: recorder, Progress: cmd.ErrOrStderr(), Limits: limits, Launcher: w.launcher, Preparer: w.preparer, Hostname: w.hostname, Box: invocation(cmd, "loop run", nil).Box}
 			execution, err := w.prepare(cmd, ref, &l, flags, branch, base, interactive)
 			if err != nil {
 				return abort(cmd, l, ref, execution, interactive, err)
