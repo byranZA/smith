@@ -32,11 +32,11 @@ Or sign in with an auth.json made for this box alone: run "CODEX_HOME=<dir> code
 // that cannot start reports -1.
 type loginRunner func(ctx context.Context, cmd agent.Command) (output string, exitCode int)
 
-// runLoginCommand runs cmd in this process's environment, the one the loop's
-// agent gets, with the operator's terminal as its own while keeping a copy of
+// runLoginCommand runs cmd the way the loop launches an agent, under mise exec, with the operator's terminal as its own while keeping a copy of
 // what it printed.
 func runLoginCommand(ctx context.Context, cmd agent.Command) (string, int) {
-	proc := exec.CommandContext(ctx, cmd.Name, cmd.Args...) // #nosec G204 -- the adapter names the command.
+	argv := systemAgentArgv(cmd)
+	proc := exec.CommandContext(ctx, argv[0], argv[1:]...) // #nosec G204 -- the adapter names the command.
 	proc.Env = append(os.Environ(), cmd.Env...)
 	var printed bytes.Buffer
 	proc.Stdin = os.Stdin

@@ -32,12 +32,12 @@ type agentSignIn struct {
 // code; a command that cannot start or time out reports a code of -1.
 type statusRunner func(ctx context.Context, cmd agent.Command) (stdout string, exitCode int)
 
-// runStatusCommand runs cmd as a process in this process's environment, the
-// one the loop's agent gets.
+// runStatusCommand runs cmd the way the loop launches an agent, under mise exec.
 func runStatusCommand(ctx context.Context, cmd agent.Command) (string, int) {
 	ctx, cancel := context.WithTimeout(ctx, agentStatusTimeout)
 	defer cancel()
-	proc := exec.CommandContext(ctx, cmd.Name, cmd.Args...) // #nosec G204 -- the adapter names the command.
+	argv := systemAgentArgv(cmd)
+	proc := exec.CommandContext(ctx, argv[0], argv[1:]...) // #nosec G204 -- the adapter names the command.
 	proc.Env = append(os.Environ(), cmd.Env...)
 	var out, errOut bytes.Buffer
 	proc.Stdout, proc.Stderr = &out, &errOut
