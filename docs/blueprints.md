@@ -352,18 +352,35 @@ How the token reaches each shell on the box is in [What a shell on the box gets]
 
 ### The agent's credential
 
-The loop's agent is a box-level tool with its own credential:
+The loop's agent is a box-level tool, and it needs a way to sign in on the box. For a subscription that way is a login made on the box itself:
 
-| Agent | `tools` key | Credential, and where it goes | How to get it |
-| --- | --- | --- | --- |
-| `claude` | `claude` | `CLAUDE_CODE_OAUTH_TOKEN` in box `env`; or `ANTHROPIC_API_KEY` | `claude setup-token` on your machine, for a subscription; or an API key from the Anthropic console |
-| `codex` | `codex` | your login file, placed `from: file:~/.codex/auth.json` `to: ~/.codex/auth.json`, `mode: once`, `perms: "0600"`; or `OPENAI_API_KEY` in box `env` | `codex login` on your machine, for a subscription; or an API key from the OpenAI platform |
+```sh
+smith machine auth dev claude
+```
 
-- **codex's login is placed with `mode: once`** because codex rewrites the file when it refreshes its token, and `converge` would overwrite that with your stale copy. The cost: setup never replaces the file, so to change the box's login, delete it on the box and run `machine setup` again.
-- **Whether one codex login can be shared** between your machine and the box across a token refresh hasn't been checked. A box-only login avoids the question: `CODEX_HOME=~/.secrets/personal/codex codex login`, then place that directory's `auth.json` instead.
+`machine setup` ends by offering the same login for each agent on the box that isn't signed in, and without a terminal it prints the `machine auth` command and still succeeds. The command runs the agent CLI's own login on the box, attached to your terminal, so smith never sees, holds or moves what it produces: claude runs `claude auth login` and you paste back the code from your browser, and codex runs `codex login --device-auth`, which needs device auth enabled in your ChatGPT account.
+
+- **Forms:** `smith machine auth <box> <agent>` always runs the login, over an existing one too. `smith machine auth <box>` shows each agent's sign-in and offers to sign in each one that isn't signed in, and runs no login when all are.
+- **Refusals:** an agent the box doesn't carry, and an agent with no login of its own (`pi`), are refused by name; `pi` takes a credential in the box `env`. A login that exits unsuccessfully exits non-zero.
+- **No terminal is a usage error.** `machine auth` hands your terminal to the login, so run it from one.
+- **A credential in the box `env` wins.** `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` takes precedence over the login, which smith warns of and still succeeds.
+
+`smith machine status` shows a line per agent, such as `claude: signed in · ends 2027-01-15`, and its JSON document has an `agents` section ([`smith help json`](../internal/cli/help_json.md) has the shape). The line is the agent CLI's own claim, not a test of the login.
+
+**Agent credentials are the alternative** to a login on the box. They are references smith knows nothing about: it places them and never checks them.
+
+| Agent | Credential, and where it goes | How to get it |
+| --- | --- | --- |
+| `claude` | `ANTHROPIC_API_KEY` in box `env`; or a `CLAUDE_CODE_OAUTH_TOKEN` you made yourself, in box `env` | an API key from the Anthropic console; or `claude setup-token`, which you run and reference yourself |
+| `codex` | `OPENAI_API_KEY` in box `env`; or an `auth.json` made for this box alone, placed `from: file:~/.secrets/<blueprint>/codex/auth.json` `to: ~/.codex/auth.json`, `mode: once`, `perms: "0600"` | an API key from the OpenAI platform; or `CODEX_HOME=~/.secrets/<blueprint>/codex codex login`, a login used by no other machine |
+
+Both vendors recommend API keys for automation: see [Anthropic's legal and compliance page](https://code.claude.com/docs/en/legal-and-compliance) and [OpenAI's CI/CD auth guide](https://learn.chatgpt.com/docs/auth/ci-cd-auth.md).
+
+- **A placed codex `auth.json` uses `mode: once`** because codex rewrites the file when it refreshes its token, and `converge` would overwrite that with your stale copy. The cost: setup never replaces the file, so to change it, delete it on the box and run `machine setup` again.
+- **Never place your own machine's login.** A login made for one machine and copied to another is likely to stop working at its first refresh; make the file for the box alone.
 - **A model belongs to its agent.** The repo file names each agent with its model in a [preset](./loop.md#presets-and-roles), and `--agent codex` builds a one-off preset that takes no model from the repo file, so a claude model never reaches codex.
 - Other adapters, such as `pi`, read their own credential; declare it the same way.
-- smith checks none of these. A bad credential first shows up when the loop's first agent fails.
+- smith checks no agent credential. A bad one first shows up when the loop's first agent fails, and the stop report then names `smith machine auth <box> <agent>` if the cause is a sign-in problem.
 
 ### Alternative path: SSH
 

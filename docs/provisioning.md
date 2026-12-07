@@ -178,7 +178,9 @@ A container port published without a host address is reachable from the internet
 
 The warning never changes the verdict or the exit code, because re-running setup cannot fix an explicit binding and a deliberately public port must not mark the box as drifted. A box without Docker reports nothing. If the bindings cannot be read, status says `docker: could not check the published ports`. A converge that changes the Docker config restarts the daemon, which stops containers that have no restart policy.
 
-`smith machine status --json` prints the verdict, the findings, the memory and the Docker bindings as one JSON document on stdout, whatever the verdict, with the same exit code. `smith help json` documents its shape.
+Under the verdict, `status` prints a line for each agent the box carries that can sign in, such as `claude: signed in · ends 2027-01-15` or `codex: not signed in`, with a warning when a login ends within 10 days or an agent credential in the box `env` takes precedence over it. The line is the agent CLI's own claim. [`machine auth`](./blueprints.md#the-agents-credential) signs an agent in.
+
+`smith machine status --json` prints the verdict, the findings, the memory, the Docker bindings and the agents' sign-ins as one JSON document on stdout, whatever the verdict, with the same exit code. `smith help json` documents its shape.
 
 ### The swap phase
 

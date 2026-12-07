@@ -41,10 +41,10 @@
 #
 # Prefer file: for secrets. env: takes whatever your shell holds at setup, so
 # a forgotten export can silently put your own token on the box instead.
-# GH_TOKEN is the token gh and the loop use; the agent needs its own credential.
+# GH_TOKEN is the token gh and the loop use. The agent signs in on the box:
+# `smith machine auth <box>`. To use an API key instead, add ANTHROPIC_API_KEY.
 # env:
 #   GH_TOKEN: file:~/.secrets/personal/gh-token
-#   CLAUDE_CODE_OAUTH_TOKEN: file:~/.secrets/personal/claude-token
 
 # Files placed on the box. mode is converge (replace on every pass, the
 # default) or once (write only if absent); perms is a quoted octal file mode.
