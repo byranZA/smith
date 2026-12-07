@@ -98,7 +98,7 @@ func runStatus(t *testing.T, dir string, exec connection.Exec, args ...string) (
 	t.Helper()
 	cmd := newMachineCmd(
 		func() (config.Home, error) { return config.NewHome(dir), nil },
-		exec, &fakeDialer{}, provider.SystemClock(),
+		exec, &fakeDialer{}, provider.SystemClock(), setupSignIn{},
 	)
 	cmd.SetArgs(append([]string{"status"}, args...))
 	var out, errBuf bytes.Buffer

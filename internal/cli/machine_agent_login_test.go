@@ -11,6 +11,7 @@ import (
 	"github.com/byranZA/smith/internal/agent"
 	"github.com/byranZA/smith/internal/blueprint"
 	"github.com/byranZA/smith/internal/hint"
+	"github.com/byranZA/smith/internal/provider"
 )
 
 // loginOutput is what the fake login prints; tests that set it run serially.
@@ -36,7 +37,7 @@ func loginBoxWith(t *testing.T, tools map[string]string, loginCode int, statusJS
 		ran = append(ran, "status "+c.Name+" "+strings.Join(c.Args, " "))
 		return statusJSON, 0
 	}
-	cmd := newAgentLoginCmd(staged, login, status, &scriptedTerminal{attended: true})
+	cmd := newAgentLoginCmd(staged, login, status, &scriptedTerminal{attended: true}, provider.SystemClock())
 	var out, errBuf bytes.Buffer
 	cmd.SetOut(&out)
 	cmd.SetErr(&errBuf)
@@ -203,7 +204,7 @@ func offerBox(t *testing.T, term *answersTerminal, statuses map[string]string) (
 		}
 		return statuses[c.Name], 0
 	}
-	cmd := newAgentLoginCmd(staged, login, status, term)
+	cmd := newAgentLoginCmd(staged, login, status, term, provider.SystemClock())
 	var out bytes.Buffer
 	cmd.SetOut(&out)
 	cmd.SetErr(io.Discard)
@@ -289,7 +290,7 @@ func TestAgentLoginWithANamedAgentAndNoTerminalIsAUsageError(t *testing.T) {
 		ran = append(ran, c.Name)
 		return "", 0
 	}
-	cmd := newAgentLoginCmd(staged, run, run, &scriptedTerminal{attended: false})
+	cmd := newAgentLoginCmd(staged, run, run, &scriptedTerminal{attended: false}, provider.SystemClock())
 	cmd.SetOut(&bytes.Buffer{})
 	cmd.SetErr(&bytes.Buffer{})
 	cmd.SilenceUsage, cmd.SilenceErrors = true, true
@@ -309,7 +310,7 @@ func TestAgentLoginOfferNamesTheAuthCommandForADeclinedAgent(t *testing.T) {
 	status := func(context.Context, agent.Command) (string, int) { return codexSignedOut, 1 }
 	login := func(context.Context, agent.Command) (string, int) { return "", 1 }
 	for _, answer := range []string{"n", "y"} {
-		cmd := newAgentLoginCmd(staged, login, status, &answersTerminal{attended: true, answers: []string{answer}})
+		cmd := newAgentLoginCmd(staged, login, status, &answersTerminal{attended: true, answers: []string{answer}}, provider.SystemClock())
 		cmd.Flags().String(relayedBoxFlag, "", "")
 		var out bytes.Buffer
 		cmd.SetOut(&out)

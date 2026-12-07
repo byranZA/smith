@@ -49,7 +49,7 @@ func runRename(t *testing.T, dir string, box *markedBox, args ...string) (stdout
 	t.Helper()
 	cmd := newMachineCmd(
 		func() (config.Home, error) { return config.NewHome(dir), nil },
-		box, &fakeDialer{}, provider.SystemClock(),
+		box, &fakeDialer{}, provider.SystemClock(), setupSignIn{},
 	)
 	cmd.SetArgs(append([]string{"rename", "--"}, args...))
 	var out, errBuf bytes.Buffer

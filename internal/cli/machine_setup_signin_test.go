@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/byranZA/smith/internal/config"
+	"github.com/byranZA/smith/internal/provider"
 )
 
 const agentsBothOut = `[{"name":"claude","method":"none"},{"name":"codex","method":"login","no_end":true}]`
@@ -26,6 +27,7 @@ func runSetupSigningInBox(t *testing.T, attended bool, box *setupSSH) (stdout, s
 		func() (config.Home, error) { return config.NewHome(dir), nil },
 		box,
 		setupSignIn{term: &scriptedTerminal{attended: attended}},
+		provider.SystemClock(),
 	)
 	var out, errBuf bytes.Buffer
 	cmd.SetOut(&out)
@@ -101,6 +103,7 @@ func TestSetupWithATargetStillListsSignInsOverTheReachedAddress(t *testing.T) {
 		func() (config.Home, error) { return config.NewHome(dir), nil },
 		&setupSSH{agentStatus: agentsBothOut},
 		setupSignIn{term: &scriptedTerminal{attended: false}},
+		provider.SystemClock(),
 	)
 	var out, errBuf bytes.Buffer
 	cmd.SetOut(&out)

@@ -114,7 +114,8 @@ func newRootCmd() *cobra.Command {
 	root.PersistentPreRunE = func(*cobra.Command, []string) error {
 		return acceptRelayedFrom(resolveVersion(), relayedFrom)
 	}
-	machineCmd := newMachineCmd(userConfigHome, connection.System(), connection.SystemDialer(), provider.SystemClock())
+	machineCmd := newMachineCmd(userConfigHome, connection.System(), connection.SystemDialer(), provider.SystemClock(),
+		setupSignIn{stdin: os.Stdin, term: secret.NewStdTerminal(), login: runLoginCommand, status: runStatusCommand})
 	machineCmd.AddCommand(newAuthCmd(authWiring{
 		home:    userConfigHome,
 		ssh:     connection.System(),

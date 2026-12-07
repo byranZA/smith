@@ -89,7 +89,7 @@ func runCreate(t *testing.T, dir string, runner *fakeProviderRunner, args ...str
 // given dialer, returning what landed on each stream plus the exit code.
 func runCreateDialing(t *testing.T, ctx context.Context, dir string, runner *fakeProviderRunner, dialer *fakeDialer, args ...string) (stdout, stderr string, code int) {
 	t.Helper()
-	cmd := newMachineCmd(func() (config.Home, error) { return config.NewHome(dir), nil }, runner, dialer, &fakeClock{})
+	cmd := newMachineCmd(func() (config.Home, error) { return config.NewHome(dir), nil }, runner, dialer, &fakeClock{}, setupSignIn{})
 	cmd.SetArgs(args)
 	var out, errBuf bytes.Buffer
 	cmd.SetOut(&out)

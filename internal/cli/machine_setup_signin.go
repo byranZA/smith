@@ -4,11 +4,11 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"time"
 
 	"github.com/byranZA/smith/internal/agent"
 	"github.com/byranZA/smith/internal/connection"
 	"github.com/byranZA/smith/internal/hint"
+	"github.com/byranZA/smith/internal/provider"
 	"github.com/byranZA/smith/internal/relay"
 	"github.com/byranZA/smith/internal/status"
 )
@@ -20,14 +20,18 @@ type setupSignIn struct {
 	stdin io.Reader
 	// term is the operator's own terminal.
 	term terminal
+	// login runs an agent's login on that terminal.
+	login loginRunner
+	// status runs an agent's status command.
+	status statusRunner
 }
 
 // offerSetupSignIn ends a setup by listing each agent on the box with its
 // sign-in. On a terminal it hands over to the box's offer flow, otherwise it
 // prints the `machine auth` command for each agent not signed in. It never
 // fails the setup.
-func offerSetupSignIn(ctx context.Context, exec connection.Exec, w setupSignIn, box, target string, stdout, stderr io.Writer) error {
-	lines := boxAgents(ctx, exec, target, box, time.Now())
+func offerSetupSignIn(ctx context.Context, exec connection.Exec, w setupSignIn, clock provider.Clock, box, target string, stdout, stderr io.Writer) error {
+	lines := boxAgents(ctx, exec, target, box, clock.Now())
 	var missing []string
 	for _, l := range lines {
 		if l.Method == string(agent.MethodNone) {

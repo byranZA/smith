@@ -7,6 +7,7 @@ import (
 
 	"github.com/byranZA/smith/internal/config"
 	"github.com/byranZA/smith/internal/connection"
+	"github.com/byranZA/smith/internal/provider"
 )
 
 // releaseRun is the flag pair a run of a build that has a release is driven
@@ -21,7 +22,7 @@ func commandIndex(commands []string, want string) int {
 }
 
 func TestSetupTakesTheSmithVersionToInstall(t *testing.T) {
-	cmd := newSetupCmd(func() (config.Home, error) { return config.NewHome(t.TempDir()), nil }, connection.System(), setupSignIn{})
+	cmd := newSetupCmd(func() (config.Home, error) { return config.NewHome(t.TempDir()), nil }, connection.System(), setupSignIn{}, provider.SystemClock())
 	if cmd.Flags().Lookup("smith-version") == nil {
 		t.Error("machine setup has no --smith-version flag, so a build with no release can never set a box up")
 	}

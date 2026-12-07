@@ -45,7 +45,7 @@ func runList(t *testing.T, dir string, args ...string) (stdout, stderr string, c
 	t.Helper()
 	cmd := newMachineCmd(
 		func() (config.Home, error) { return config.NewHome(dir), nil },
-		idleRunner{t: t}, idleDialer{t: t}, provider.SystemClock(),
+		idleRunner{t: t}, idleDialer{t: t}, provider.SystemClock(), setupSignIn{},
 	)
 	cmd.SetArgs(append([]string{"list"}, args...))
 	var out, errBuf bytes.Buffer
@@ -184,7 +184,7 @@ func runProbingList(t *testing.T, dir string, ssh *probingSSH, args ...string) (
 	t.Helper()
 	cmd := newMachineCmd(
 		func() (config.Home, error) { return config.NewHome(dir), nil },
-		ssh, idleDialer{t: t}, provider.SystemClock(),
+		ssh, idleDialer{t: t}, provider.SystemClock(), setupSignIn{},
 	)
 	cmd.SetArgs(append([]string{"list"}, args...))
 	var out, errBuf bytes.Buffer

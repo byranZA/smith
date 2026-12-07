@@ -298,7 +298,7 @@ func runSetupAsBuilt(t *testing.T, dir string, ssh *setupSSH, args ...string) (s
 	t.Helper()
 	cmd := newMachineCmd(
 		func() (config.Home, error) { return config.NewHome(dir), nil },
-		ssh, &fakeDialer{}, provider.SystemClock(),
+		ssh, &fakeDialer{}, provider.SystemClock(), setupSignIn{},
 	)
 	cmd.SetArgs(append([]string{"setup"}, args...))
 	var out, errBuf bytes.Buffer
@@ -666,7 +666,7 @@ func TestSetupTellsAKeyRefusalApartFromAnUnreachableBox(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			cmd := newMachineCmd(
 				func() (config.Home, error) { return config.NewHome(t.TempDir()), nil },
-				unconnectableSSH{stderr: tt.stderr}, &fakeDialer{}, provider.SystemClock(),
+				unconnectableSSH{stderr: tt.stderr}, &fakeDialer{}, provider.SystemClock(), setupSignIn{},
 			)
 			cmd.SetArgs([]string{"setup", "--smith-version", "0.2.0", "root@203.0.113.10"})
 			var out bytes.Buffer

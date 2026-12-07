@@ -74,7 +74,7 @@ func runUpgrade(t *testing.T, dir string, ssh *upgradeSSH, args ...string) (stdo
 	t.Helper()
 	cmd := newMachineCmd(
 		func() (config.Home, error) { return config.NewHome(dir), nil },
-		ssh, &fakeDialer{}, provider.SystemClock(),
+		ssh, &fakeDialer{}, provider.SystemClock(), setupSignIn{},
 	)
 	cmd.SetArgs(append([]string{"upgrade"}, args...))
 	var out, errBuf bytes.Buffer

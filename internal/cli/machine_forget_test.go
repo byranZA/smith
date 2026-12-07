@@ -18,7 +18,7 @@ func runForget(t *testing.T, dir string, args ...string) (stdout, stderr string,
 	t.Helper()
 	cmd := newMachineCmd(
 		func() (config.Home, error) { return config.NewHome(dir), nil },
-		idleRunner{t: t}, idleDialer{t: t}, provider.SystemClock(),
+		idleRunner{t: t}, idleDialer{t: t}, provider.SystemClock(), setupSignIn{},
 	)
 	cmd.SetArgs(append([]string{"forget"}, args...))
 	var out, errBuf bytes.Buffer

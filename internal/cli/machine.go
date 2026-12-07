@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"os"
 	"slices"
 	"strings"
 	"time"
@@ -20,7 +19,6 @@ import (
 	"github.com/byranZA/smith/internal/inventory"
 	"github.com/byranZA/smith/internal/marker"
 	"github.com/byranZA/smith/internal/provider"
-	"github.com/byranZA/smith/internal/secret"
 	"github.com/byranZA/smith/internal/shipped"
 	"github.com/byranZA/smith/internal/status"
 	"github.com/byranZA/smith/internal/tailscale"
@@ -29,24 +27,25 @@ import (
 // newMachineCmd builds `smith machine` and its subcommands, reading the config
 // home through resolve, launching both the provider CLIs and the ssh binary
 // through exec, probing a new box's ssh port through dialer, and timing the
-// create command's polls by clock.
-func newMachineCmd(resolve homeResolver, exec connection.Exec, dialer connection.Dialer, clock provider.Clock) *cobra.Command {
+// create command's polls and every sign-in's age by clock, and offering
+// sign-ins through signIn.
+func newMachineCmd(resolve homeResolver, exec connection.Exec, dialer connection.Dialer, clock provider.Clock, signIn setupSignIn) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "machine",
 		Short: "Create, set up and inspect a remote development box",
 	}
 	cmd.AddCommand(
 		newCreateCmd(resolve, exec, dialer, clock),
-		newSetupCmd(resolve, exec, setupSignIn{stdin: os.Stdin, term: secret.NewStdTerminal()}),
-		newStatusCmd(resolve, exec),
+		newSetupCmd(resolve, exec, signIn, clock),
+		newStatusCmd(resolve, exec, clock),
 		newListCmd(resolve, exec),
 		newAddCmd(resolve, exec),
 		newUpgradeCmd(resolve, exec),
 		newRenameCmd(resolve, exec),
 		newForgetCmd(resolve),
 		newStageConfigCmd(),
-		newAgentStatusCmd(stagedBlueprint, runStatusCommand),
-		newAgentLoginCmd(stagedBlueprint, runLoginCommand, runStatusCommand, secret.NewStdTerminal()),
+		newAgentStatusCmd(stagedBlueprint, signIn.status),
+		newAgentLoginCmd(stagedBlueprint, signIn.login, signIn.status, signIn.term, clock),
 	)
 	return cmd
 }
@@ -322,7 +321,7 @@ func probeBoxes(ctx context.Context, inv inventory.Inventory, exec connection.Ex
 // with it: status no longer has a private convention that turns a bare address
 // into the smith user, so an operator who relied on that one is told the
 // address to pass and the command that registers the box under a name.
-func newStatusCmd(resolve homeResolver, exec connection.Exec) *cobra.Command {
+func newStatusCmd(resolve homeResolver, exec connection.Exec, clock provider.Clock) *cobra.Command {
 	var asJSON *bool
 	cmd := &cobra.Command{
 		Use:         "status <name-or-target>",
@@ -364,7 +363,7 @@ unreachable included, is an answer and prints one, see "smith help json".
 			report := status.Unreachable(target, gathered.ConnectErr)
 			if gathered.Reachable {
 				report = status.Reconcile(gathered.Marker, gathered.Skew, gathered.MarkerPresent, gathered.Facts)
-				report.Agents = boxAgents(ctx, exec, target, args[0], time.Now())
+				report.Agents = boxAgents(ctx, exec, target, args[0], clock.Now())
 			}
 			unreachableBare := !gathered.Reachable && inventory.Unregistered(inv, args[0])
 			switch {
