@@ -280,3 +280,27 @@ func TestAgentLoginWithNoAgentAndNoTerminalIsAUsageError(t *testing.T) {
 		t.Errorf("exit = %d, ran %v, want 1 and nothing run", code, ran)
 	}
 }
+
+func TestAgentLoginOfferNamesTheAuthCommandForADeclinedAgent(t *testing.T) {
+	t.Parallel()
+	staged := func(hint.Invocation) (blueprint.Blueprint, error) {
+		return blueprint.Blueprint{Tools: map[string]string{"codex": "latest"}}, nil
+	}
+	status := func(context.Context, agent.Command) (string, int) { return codexSignedOut, 1 }
+	login := func(context.Context, agent.Command) (string, int) { return "", 1 }
+	for _, answer := range []string{"n", "y"} {
+		cmd := newAgentLoginCmd(staged, login, status, &answersTerminal{attended: true, answers: []string{answer}})
+		cmd.Flags().String(relayedBoxFlag, "", "")
+		var out bytes.Buffer
+		cmd.SetOut(&out)
+		cmd.SetErr(io.Discard)
+		cmd.SilenceUsage, cmd.SilenceErrors = true, true
+		cmd.SetArgs([]string{"--" + relayedBoxFlag, "dev"})
+
+		code := codeFromError(cmd.ExecuteContext(context.Background()))
+
+		if code != 0 || !strings.Contains(out.String(), "sign codex in later: smith machine auth dev codex\n") {
+			t.Errorf("answer %q: exit = %d, stdout = %q, want 0 and the auth command for codex", answer, code, out.String())
+		}
+	}
+}

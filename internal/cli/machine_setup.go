@@ -48,8 +48,9 @@ const smithLogin = "smith"
 //
 // A run that gets all the way through ends by proving the target the box is
 // reachable by from now on and registering it — the address setup used to print
-// once and throw away.
-func newSetupCmd(resolve homeResolver, exec connection.Exec) *cobra.Command {
+// once and throw away — and then listing each agent's sign-in, offering a login
+// for those not signed in.
+func newSetupCmd(resolve homeResolver, exec connection.Exec, signIn setupSignIn) *cobra.Command {
 	var accessFlag, authKeyRef, blueprintName, boxName, boxTarget, smithVersion string
 	cmd := &cobra.Command{
 		Use:         "setup <login>@<host>",
@@ -236,7 +237,7 @@ cannot connect to exits 3, and a run that stops after some phases exits 1.
 				addressed:  target,
 				names:      names,
 			}
-			return concludeSetup(ctx, exec, home, conclusion, stdout, stderr)
+			return concludeSetup(ctx, exec, home, conclusion, signIn, stdout, stderr)
 		},
 	}
 	cmd.Flags().StringVar(&accessFlag, "access", "",
@@ -533,7 +534,7 @@ type setupConclusion struct {
 // A box that will not answer is provisioned but unregistered: the phases
 // genuinely completed, so this reports the partial outcome and names the
 // command that registers the box later rather than failing the setup.
-func concludeSetup(ctx context.Context, exec connection.Exec, home config.Home, c setupConclusion, stdout, stderr io.Writer) error {
+func concludeSetup(ctx context.Context, exec connection.Exec, home config.Home, c setupConclusion, signIn setupSignIn, stdout, stderr io.Writer) error {
 	name, _ := inventory.Name(c.names)
 	target, err := provenTarget(ctx, exec, c)
 	if errors.Is(err, connection.ErrConnect) {
@@ -554,7 +555,10 @@ func concludeSetup(ctx context.Context, exec connection.Exec, home config.Home, 
 	if _, err := fmt.Fprint(stdout, registeredReport(c.names, target, moved)); err != nil {
 		return fmt.Errorf("write registration: %w", err)
 	}
-	return nil
+	if c.target != "" {
+		return nil
+	}
+	return offerSetupSignIn(ctx, exec, signIn, name, target, stdout, stderr)
 }
 
 // provenTarget returns the target the box is reached by from now on, having

@@ -21,7 +21,7 @@ func commandIndex(commands []string, want string) int {
 }
 
 func TestSetupTakesTheSmithVersionToInstall(t *testing.T) {
-	cmd := newSetupCmd(func() (config.Home, error) { return config.NewHome(t.TempDir()), nil }, connection.System())
+	cmd := newSetupCmd(func() (config.Home, error) { return config.NewHome(t.TempDir()), nil }, connection.System(), setupSignIn{})
 	if cmd.Flags().Lookup("smith-version") == nil {
 		t.Error("machine setup has no --smith-version flag, so a build with no release can never set a box up")
 	}

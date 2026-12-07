@@ -104,7 +104,7 @@ func gateRejection(err error) (int, bool) {
 }
 
 func TestSetupTakesTheBlueprintToStage(t *testing.T) {
-	cmd := newSetupCmd(func() (config.Home, error) { return config.NewHome(t.TempDir()), nil }, connection.System())
+	cmd := newSetupCmd(func() (config.Home, error) { return config.NewHome(t.TempDir()), nil }, connection.System(), setupSignIn{})
 	if cmd.Flags().Lookup("blueprint") == nil {
 		t.Error("machine setup has no --blueprint flag, so no box can be told what kind of box it is")
 	}
@@ -114,7 +114,7 @@ func TestSetupTakesTheBlueprintToStage(t *testing.T) {
 // operator-chosen name lives only in the operator's inventory, so an entry
 // rebuilt from the box comes back as an address.
 func TestSetupTakesTheBoxName(t *testing.T) {
-	cmd := newSetupCmd(func() (config.Home, error) { return config.NewHome(t.TempDir()), nil }, connection.System())
+	cmd := newSetupCmd(func() (config.Home, error) { return config.NewHome(t.TempDir()), nil }, connection.System(), setupSignIn{})
 	flag := cmd.Flags().Lookup("name")
 	if flag == nil {
 		t.Fatal("machine setup has no --name flag, so no box can record what it is called")

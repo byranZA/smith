@@ -49,6 +49,8 @@ type setupSSH struct {
 	// phaseErr is what the box answers the mutating phases with, standing in
 	// for a run that failed partway through the base layer.
 	phaseErr error
+	// agentStatus is what the box's agent-status answers, empty for a box with no agent that signs in.
+	agentStatus string
 	// probeDenied has the tailnet deny the live ssh probe, the shape of a
 	// tailnet missing its ssh ACL rule for tag:smith.
 	probeDenied bool
@@ -131,6 +133,9 @@ func (s *setupSSH) Run(_ context.Context, name string, args []string, stdin io.R
 	case isSubcommand(remoteCmd, "setup"):
 		s.hardened = true
 		return s.phaseErr
+	case isSubcommand(remoteCmd, "agent-status"):
+		_, err := io.WriteString(stdout, s.agentStatus)
+		return err
 	case isSubcommand(remoteCmd, "close-public-ssh"):
 		s.closed = true
 		return nil

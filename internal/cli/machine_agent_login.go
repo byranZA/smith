@@ -88,8 +88,10 @@ func signInAgent(cmd *cobra.Command, name string, signer agent.Login, login logi
 }
 
 // offerSignIns shows each agent's sign-in and offers, in turn, a login for
-// each one that is not signed in. A declined offer moves on to the next agent.
+// each one that is not signed in. A declined offer or a failed login names the
+// `machine auth` command for later and moves on to the next agent.
 func offerSignIns(cmd *cobra.Command, names []string, login loginRunner, status statusRunner, term terminal) error {
+	box := invocation(cmd, "", nil).Box
 	missing := map[string]agent.Login{}
 	for _, name := range names {
 		signer, err := loginAdapter(name)
@@ -114,11 +116,31 @@ func offerSignIns(cmd *cobra.Command, names []string, login loginRunner, status 
 			return fmt.Errorf("read answer: %w", err)
 		}
 		if a := strings.ToLower(strings.TrimSpace(answer)); a != "y" && a != "yes" {
+			if err := printLater(cmd, box, name); err != nil {
+				return err
+			}
 			continue
 		}
 		if err := signInAgent(cmd, name, signer, login, status); err != nil {
-			return err
+			if _, ok := errors.AsType[*exitError](err); !ok {
+				return err
+			}
+			if err := printLater(cmd, box, name); err != nil {
+				return err
+			}
 		}
+	}
+	return nil
+}
+
+// printLater writes the `machine auth` command that signs name in on box
+// later, and nothing when the offer was typed on the box itself.
+func printLater(cmd *cobra.Command, box, name string) error {
+	if box == "" {
+		return nil
+	}
+	if _, err := fmt.Fprintf(cmd.OutOrStdout(), "sign %s in later: %s\n", name, authCommand(box, name)); err != nil {
+		return fmt.Errorf("write sign-in command: %w", err)
 	}
 	return nil
 }
