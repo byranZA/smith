@@ -22,15 +22,8 @@ import (
 // agentStatusTimeout bounds each agent's status command.
 const agentStatusTimeout = 30 * time.Second
 
-// agentSignIn is one agent's sign-in as `machine agent-status` prints it.
-type agentSignIn struct {
-	Name string `json:"name"`
-	agent.SignIn
-}
-
-// statusRunner runs an agent's status command, returning its stdout (its stderr when stdout is empty) and exit
-// code; a command that cannot start or time out reports a code of -1.
-type statusRunner func(ctx context.Context, cmd agent.Command) (stdout string, exitCode int)
+// statusRunner runs an agent's status command; a command that cannot start or time out reports a code of -1.
+type statusRunner = agent.StatusRunner
 
 // firstNonEmpty returns out, or errOut when out is empty.
 func firstNonEmpty(out, errOut bytes.Buffer) bytes.Buffer {
@@ -77,18 +70,9 @@ func newAgentStatusCmd(staged stagedResolver, run statusRunner) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			signIns := []agentSignIn{}
-			for _, name := range agent.OnBox(b) {
-				adapter, err := agent.Lookup(name)
-				if err != nil {
-					return fmt.Errorf("agent-status: %w", err)
-				}
-				login, ok := adapter.(agent.Login)
-				if !ok {
-					continue
-				}
-				stdout, code := run(cmd.Context(), login.StatusCommand())
-				signIns = append(signIns, agentSignIn{Name: name, SignIn: login.ParseStatus(stdout, code)})
+			signIns, err := agent.Statuses(cmd.Context(), b, run)
+			if err != nil {
+				return fmt.Errorf("agent-status: %w", err)
 			}
 			return writeDocument(cmd.OutOrStdout(), signIns)
 		},
@@ -104,7 +88,7 @@ func boxAgents(ctx context.Context, exec connection.Exec, target, box string, no
 	if err := relay.Send(ctx, connection.New(target, exec), verb, &out, io.Discard); err != nil {
 		return nil
 	}
-	var signIns []agentSignIn
+	var signIns []agent.Status
 	if err := json.Unmarshal(out.Bytes(), &signIns); err != nil {
 		return nil
 	}

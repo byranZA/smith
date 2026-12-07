@@ -1,6 +1,8 @@
 package agent_test
 
 import (
+	"context"
+	"errors"
 	"reflect"
 	"testing"
 	"time"
@@ -256,5 +258,59 @@ func TestOnBox(t *testing.T) {
 				t.Errorf("OnBox(%+v) = %v, want %v", tt.bp, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestLoginForRejectsAgentsThatCannotSignInOrAreOffTheBox(t *testing.T) {
+	t.Parallel()
+	bp := blueprint.Blueprint{Tools: map[string]string{"claude": "latest", "pi": "latest"}}
+	var unknown *agent.UnknownError
+	var noLogin *agent.NoLoginError
+	var offBox *agent.NotOnBoxError
+	tests := []struct {
+		name  string
+		agent string
+		as    any
+		want  string
+	}{
+		{"unknown agent", "nope", &unknown, ""},
+		{"agent without login", "pi", &noLogin, "pi has no agent login; give it a credential in the box env"},
+		{"agent not in blueprint", "codex", &offBox, "this box does not carry codex"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := agent.LoginFor(bp, tt.agent)
+			if err == nil || !errors.As(err, tt.as) {
+				t.Fatalf("LoginFor(%q) error = %v, want kind %T", tt.agent, err, tt.as)
+			}
+			if tt.want != "" && err.Error() != tt.want {
+				t.Errorf("LoginFor(%q) error = %q, want %q", tt.agent, err.Error(), tt.want)
+			}
+		})
+	}
+	if signer, err := agent.LoginFor(bp, "claude"); err != nil || signer == nil {
+		t.Errorf("LoginFor(claude) = %v, %v, want a login", signer, err)
+	}
+}
+
+func TestStatusesReadsEachAgentOnTheBoxInNameOrder(t *testing.T) {
+	t.Parallel()
+	bp := blueprint.Blueprint{Tools: map[string]string{"codex": "latest", "claude": "latest", "pi": "latest"}}
+	run := func(_ context.Context, cmd agent.Command) (string, int) {
+		if cmd.Name == "claude" {
+			return `{"authMethod":"none"}`, 1
+		}
+		return "", -1
+	}
+	got, err := agent.Statuses(t.Context(), bp, run)
+	if err != nil {
+		t.Fatalf("Statuses: %v", err)
+	}
+	want := []agent.Status{
+		{Name: "claude", SignIn: agent.SignIn{Method: agent.MethodNone}},
+		{Name: "codex", SignIn: agent.SignIn{Method: agent.MethodUnreadable}},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("Statuses = %+v, want %+v", got, want)
 	}
 }

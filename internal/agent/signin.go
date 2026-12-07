@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -203,4 +204,67 @@ func OnBox(b blueprint.Blueprint) []string {
 	}
 	slices.Sort(names)
 	return names
+}
+
+// StatusRunner runs an agent's status command, returning its stdout (its stderr
+// when stdout is empty) and exit code; a command that cannot run reports -1.
+type StatusRunner func(ctx context.Context, cmd Command) (stdout string, exitCode int)
+
+// Status is one agent's sign-in on a box, named.
+type Status struct {
+	Name string `json:"name"`
+	SignIn
+}
+
+// NoLoginError reports an agent whose adapter has no login of its own.
+type NoLoginError struct {
+	Name string
+}
+
+// Error describes the agent as one that takes a credential in the box env.
+func (e *NoLoginError) Error() string {
+	return fmt.Sprintf("%s has no agent login; give it a credential in the box env", e.Name)
+}
+
+// NotOnBoxError reports an agent the box's blueprint does not carry.
+type NotOnBoxError struct {
+	Name string
+}
+
+// Error names the agent the box does not carry.
+func (e *NotOnBoxError) Error() string {
+	return fmt.Sprintf("this box does not carry %s", e.Name)
+}
+
+// LoginFor returns the named agent's login when it can sign in and the
+// blueprint puts it on the box. The error is an UnknownError, a NoLoginError
+// or a NotOnBoxError.
+func LoginFor(b blueprint.Blueprint, name string) (Login, error) {
+	adapter, err := Lookup(name)
+	if err != nil {
+		return nil, err
+	}
+	signer, ok := adapter.(Login)
+	if !ok {
+		return nil, &NoLoginError{Name: name}
+	}
+	if !slices.Contains(OnBox(b), name) {
+		return nil, &NotOnBoxError{Name: name}
+	}
+	return signer, nil
+}
+
+// Statuses reads the sign-in of each agent the blueprint puts on the box,
+// in name order, by running each agent's status command through run.
+func Statuses(ctx context.Context, b blueprint.Blueprint, run StatusRunner) ([]Status, error) {
+	out := []Status{}
+	for _, name := range OnBox(b) {
+		signer, err := LoginFor(b, name)
+		if err != nil {
+			return nil, fmt.Errorf("agent %s: %w", name, err)
+		}
+		stdout, code := run(ctx, signer.StatusCommand())
+		out = append(out, Status{Name: name, SignIn: signer.ParseStatus(stdout, code)})
+	}
+	return out, nil
 }

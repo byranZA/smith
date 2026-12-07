@@ -8,7 +8,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"slices"
 	"strings"
 	"time"
 
@@ -181,20 +180,13 @@ func newAgentLoginCmd(staged stagedResolver, login loginRunner, status statusRun
 				return offerSignIns(cmd, agent.OnBox(b), login, status, term)
 			}
 			name := args[0]
-			adapter, err := agent.Lookup(name)
-			if err != nil {
-				return reportInvalid(cmd, err)
-			}
-			signer, ok := adapter.(agent.Login)
-			if !ok {
-				return reportInvalid(cmd, fmt.Errorf("%s has no agent login; give it a credential in the box env", name))
-			}
 			b, err := staged(invocation(cmd, "machine agent-login", args))
 			if err != nil {
 				return err
 			}
-			if !slices.Contains(agent.OnBox(b), name) {
-				return reportInvalid(cmd, fmt.Errorf("this box does not carry %s", name))
+			signer, err := agent.LoginFor(b, name)
+			if err != nil {
+				return reportInvalid(cmd, err)
 			}
 			return signInAgent(cmd, name, signer, login, status)
 		},
