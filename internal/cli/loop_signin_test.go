@@ -27,10 +27,10 @@ func TestLoopRunWarnsOfAClaudeLoginEndingSoon(t *testing.T) {
 	for name, tc := range map[string]struct {
 		stdout string
 		code   int
-		warn   bool
+		want   []string
 	}{
-		"3 days":     {stdout: `{"authMethod":"claude.ai","loginExpiresAt":"2026-12-09T12:00:00Z"}`, warn: true},
-		"9 days":     {stdout: `{"authMethod":"claude.ai","loginExpiresAt":"2026-12-15T12:00:00Z"}`, warn: true},
+		"3 days":     {stdout: `{"authMethod":"claude.ai","loginExpiresAt":"2026-12-09T12:00:00Z"}`, want: []string{"smith: warning: claude's sign-in ends soon (9 Dec); renew it with `smith machine auth <box> claude`"}},
+		"9 days":     {stdout: `{"authMethod":"claude.ai","loginExpiresAt":"2026-12-15T12:00:00Z"}`, want: []string{"smith: warning: claude's sign-in ends soon (15 Dec); renew it with `smith machine auth <box> claude`"}},
 		"10 days":    {stdout: `{"authMethod":"claude.ai","loginExpiresAt":"2026-12-16T12:00:00Z"}`},
 		"30 days":    {stdout: `{"authMethod":"claude.ai","loginExpiresAt":"2027-01-05T12:00:00Z"}`},
 		"oauth env":  {stdout: `{"authMethod":"oauth_token"}`},
@@ -51,11 +51,8 @@ func TestLoopRunWarnsOfAClaudeLoginEndingSoon(t *testing.T) {
 			_, stderr, code := runLoopRun(t, w, "42")
 
 			got := signInWarnings(stderr)
-			if code != 0 || !slices.Equal(claude.handed, []string{"43"}) || (len(got) == 1) != tc.warn || len(got) > 1 {
-				t.Errorf("exit %d, handed %v, warnings %q; want 0, #43 handed, warned %v", code, claude.handed, got, tc.warn)
-			}
-			if tc.warn && !strings.Contains(got[0], "smith machine auth <box> claude") {
-				t.Errorf("warning %q does not say how to renew", got[0])
+			if code != 0 || !slices.Equal(claude.handed, []string{"43"}) || !slices.Equal(got, tc.want) {
+				t.Errorf("exit %d, handed %v, warnings %q; want 0, #43 handed, warnings %q", code, claude.handed, got, tc.want)
 			}
 			if !slices.Equal(asked, []string{"claude"}) {
 				t.Errorf("asked %v; want claude's status alone", asked)
