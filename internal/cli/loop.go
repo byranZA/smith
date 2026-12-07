@@ -9,9 +9,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/byranZA/smith/internal/agent"
 	"github.com/byranZA/smith/internal/config"
 	"github.com/byranZA/smith/internal/connection"
 	"github.com/byranZA/smith/internal/loop"
@@ -60,6 +62,10 @@ type loopWiring struct {
 	version  string
 	skew     skew
 	term     terminal
+	// signIn runs an agent's status command where the loop runs, and now reads
+	// the clock; with no signIn a run checks no sign-in.
+	signIn statusRunner
+	now    func() time.Time
 }
 
 // runStack is the stack a run owns: it brings the stack up and down, and takes
@@ -102,6 +108,8 @@ func systemLoop() loopWiring {
 		version:  resolveVersion(),
 		skew:     operatorSkew(),
 		term:     secret.NewStdTerminal(),
+		signIn:   runStatusCommand,
+		now:      time.Now,
 	}
 }
 
@@ -472,7 +480,7 @@ started again.`, "With nobody at the terminal, --interactive refuses at once, na
 			if err != nil {
 				return reportInvalid(cmd, err)
 			}
-			l := loop.Loop{Recorder: recorder, Progress: cmd.ErrOrStderr(), Limits: limits, Launcher: w.launcher, Preparer: w.preparer, Hostname: w.hostname}
+			l := loop.Loop{Recorder: recorder, Progress: cmd.ErrOrStderr(), Limits: limits, Launcher: w.launcher, Preparer: w.preparer, Hostname: w.hostname, Box: invocation(cmd, "loop run", nil).Box}
 			execution, err := w.prepare(cmd, ref, &l, flags, branch, base, interactive)
 			if err != nil {
 				return abort(cmd, l, ref, execution, interactive, err)
@@ -589,10 +597,42 @@ func (w loopWiring) prepare(cmd *cobra.Command, ref tracker.Ref, l *loop.Loop, f
 	if _, err := fmt.Fprint(cmd.ErrOrStderr(), lagWarning(bench.WorkBranch(), lag)); err != nil {
 		return admitted.execution, fmt.Errorf("write warning: %w", err)
 	}
+	if err := w.warnOfSignIn(cmd, presets.Work().Agent.Value); err != nil {
+		return admitted.execution, err
+	}
 	if _, err := fmt.Fprint(cmd.OutOrStdout(), settingsReport(settings)); err != nil {
 		return admitted.execution, fmt.Errorf("write report: %w", err)
 	}
 	return admitted.execution, nil
+}
+
+// warnOfSignIn warns on cmd's stderr when the login of the agent called name,
+// read where the loop runs, ends soon. It never blocks the run: a sign-in that
+// cannot be read, an env credential, and an agent that reports no end give no
+// warning.
+func (w loopWiring) warnOfSignIn(cmd *cobra.Command, name string) error {
+	if w.signIn == nil || w.now == nil {
+		return nil
+	}
+	adapter, err := agent.Lookup(name)
+	if err != nil {
+		return nil
+	}
+	login, ok := adapter.(agent.Login)
+	if !ok {
+		return nil
+	}
+	stdout, code := w.signIn(cmd.Context(), login.StatusCommand())
+	in := login.ParseStatus(stdout, code)
+	if in.Method != agent.MethodLogin {
+		return nil
+	}
+	for _, warning := range agent.Assess(name, in, w.now()).Warnings {
+		if _, err := fmt.Fprintf(cmd.ErrOrStderr(), "smith: warning: %s\n", warning); err != nil {
+			return fmt.Errorf("write warning: %w", err)
+		}
+	}
+	return nil
 }
 
 // abort reports on cmd why a loop run with l failed before it could start,

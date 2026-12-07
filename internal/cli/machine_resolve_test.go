@@ -54,7 +54,7 @@ func runMachine(t *testing.T, dir string, ssh *refusingSSH, args ...string) (std
 	t.Helper()
 	cmd := newMachineCmd(
 		func() (config.Home, error) { return config.NewHome(dir), nil },
-		ssh, &fakeDialer{}, provider.SystemClock(),
+		ssh, &fakeDialer{}, provider.SystemClock(), setupSignIn{},
 	)
 	cmd.SetArgs(args)
 	var out, errBuf bytes.Buffer

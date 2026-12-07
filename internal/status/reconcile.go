@@ -18,6 +18,7 @@ package status
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/byranZA/smith/internal/bootstrap"
 	"github.com/byranZA/smith/internal/marker"
@@ -214,6 +215,23 @@ type Report struct {
 	// Docker is what the box's containers publish, noted for every reachable
 	// verdict.
 	Docker DockerPorts
+	// Agents are the sign-ins of the agents the box carries, read from each
+	// agent CLI's own status report.
+	Agents []AgentLine
+}
+
+// AgentLine is one agent's sign-in on the box, assessed for showing.
+type AgentLine struct {
+	// Name is the agent's name.
+	Name string
+	// Method is the sign-in method as its fixed token.
+	Method string
+	// EarliestEnd and LatestEnd bound the end of a stored login; zero when unknown.
+	EarliestEnd, LatestEnd time.Time
+	// Line is the sign-in in one phrase.
+	Line string
+	// Warnings are what the operator should act on.
+	Warnings []string
 }
 
 // ExitCode is the process exit code for the report's verdict.
@@ -376,6 +394,7 @@ func (r Report) String() string {
 		writeNote(&b, r.Skew)
 		r.writeMemory(&b)
 		r.writeDocker(&b)
+		r.writeAgents(&b)
 		b.WriteString("\n  Run `smith machine setup <login>@<host>` to provision it.\n")
 		return b.String()
 	case VerdictPartial:
@@ -383,6 +402,7 @@ func (r Report) String() string {
 		writeNote(&b, r.Skew)
 		r.writeMemory(&b)
 		r.writeDocker(&b)
+		r.writeAgents(&b)
 		fmt.Fprintf(&b, "\n  missing phases: %s\n", strings.Join(r.MissingPhases, ", "))
 		b.WriteString("\n  Re-run `smith machine setup <login>@<host>` to finish — the re-run resumes.\n")
 		return b.String()
@@ -394,6 +414,7 @@ func (r Report) String() string {
 	writeNote(&b, r.Skew)
 	r.writeMemory(&b)
 	r.writeDocker(&b)
+	r.writeAgents(&b)
 
 	for _, g := range r.Groups {
 		fmt.Fprintf(&b, "\n%s\n", g.Phase)

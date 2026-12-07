@@ -59,7 +59,7 @@ func TestMachineStatusKeepsTheClassifiedConnectFailure(t *testing.T) {
 			t.Run(stage.name+"/"+tt.name, func(t *testing.T) {
 				cmd := newMachineCmd(
 					func() (config.Home, error) { return config.NewHome(t.TempDir()), nil },
-					stage.exec(tt.stderr), &fakeDialer{}, provider.SystemClock(),
+					stage.exec(tt.stderr), &fakeDialer{}, provider.SystemClock(), setupSignIn{},
 				)
 				cmd.SetArgs([]string{"status", "root@203.0.113.10"})
 				var out bytes.Buffer

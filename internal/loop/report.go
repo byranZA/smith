@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/byranZA/smith/internal/agent"
+	"github.com/byranZA/smith/internal/hint"
 	"github.com/byranZA/smith/internal/tailbuf"
 	"github.com/byranZA/smith/internal/tracker"
 )
@@ -69,7 +71,7 @@ func (o Outcome) Ending() Ending {
 // or why it stopped and what remains open, naming the tasks it skipped, the
 // attempts limits allowed each, the task worktree each was left in, and
 // whether its agent was killed on its last attempt. A run stopped as agent
-// broken names the task, the agent's last failure and the machine to check.
+// broken names the task, the agent's last failure and the machine to check, and for an agent that can log in the sign-in fix.
 func (o Outcome) Report(name string, limits Limits) string {
 	if o.Complete() {
 		return name + " complete\n" + o.noteLine() + o.filedLine() + o.hintLine()
@@ -78,6 +80,7 @@ func (o Outcome) Report(name string, limits Limits) string {
 	switch {
 	case o.Broken != nil:
 		fmt.Fprintf(&b, "%s stopped: %s; check that the agent runs on %s\n", name, o.Broken.cause(), o.Broken.Machine)
+		b.WriteString(o.Broken.signInLine())
 	case o.ReviewFailure != nil:
 		fmt.Fprintf(&b, "%s stopped: the review failed (%v); its worktree is %s\n", name, o.ReviewFailure, o.ReviewDir)
 	case o.ReviewIncomplete != nil:
@@ -138,6 +141,23 @@ func (o Outcome) filedLine() string {
 		named = append(named, fmt.Sprintf("#%d (%s)", f.Number, f.ID))
 	}
 	return "  review filed: " + strings.Join(named, ", ") + "\n"
+}
+
+// signInLine names the fix for a sign-in problem when the agent can log in,
+// or nothing. smith does not tell whether the failure is one.
+func (b Broken) signInLine() string {
+	adapter, err := agent.Lookup(b.Agent)
+	if err != nil {
+		return ""
+	}
+	if _, ok := adapter.(agent.Login); !ok {
+		return ""
+	}
+	command := fmt.Sprintf("smith machine auth <box> %s", b.Agent)
+	if b.Box != "" {
+		command = hint.Invocation{Box: b.Box}.Command("machine auth", b.Agent)
+	}
+	return fmt.Sprintf("  if this is a sign-in problem, `%s` fixes it\n", command)
 }
 
 // cause says how the agent failed on the task the run stopped on, with its

@@ -56,7 +56,7 @@ func runAdd(t *testing.T, dir string, ssh *provisionedSSH, args ...string) (stdo
 	t.Helper()
 	cmd := newMachineCmd(
 		func() (config.Home, error) { return config.NewHome(dir), nil },
-		ssh, &fakeDialer{}, provider.SystemClock(),
+		ssh, &fakeDialer{}, provider.SystemClock(), setupSignIn{},
 	)
 	cmd.SetArgs(append([]string{"add"}, args...))
 	var out, errBuf bytes.Buffer
@@ -244,7 +244,7 @@ func TestMachineAddSaysOnceWhyItCouldNotConnect(t *testing.T) {
 			t.Parallel()
 			cmd := newMachineCmd(
 				func() (config.Home, error) { return config.NewHome(t.TempDir()), nil },
-				unconnectableSSH{stderr: tt.stderr}, &fakeDialer{}, provider.SystemClock(),
+				unconnectableSSH{stderr: tt.stderr}, &fakeDialer{}, provider.SystemClock(), setupSignIn{},
 			)
 			cmd.SetArgs([]string{"add", "smith@198.51.100.7"})
 			var out bytes.Buffer

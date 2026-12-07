@@ -59,3 +59,13 @@ func (r Report) writeDocker(b *strings.Builder) {
 		fmt.Fprintf(b, "  warning: docker publishes %s beyond loopback, around the firewall\n", binding)
 	}
 }
+
+// writeAgents appends each agent's sign-in line and its warnings.
+func (r Report) writeAgents(b *strings.Builder) {
+	for _, a := range r.Agents {
+		fmt.Fprintf(b, "  %s: %s\n", a.Name, a.Line)
+		for _, w := range a.Warnings {
+			fmt.Fprintf(b, "  warning: %s\n", w)
+		}
+	}
+}

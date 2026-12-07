@@ -49,6 +49,10 @@ type setupSSH struct {
 	// phaseErr is what the box answers the mutating phases with, standing in
 	// for a run that failed partway through the base layer.
 	phaseErr error
+	// agentStatus is what the box's agent-status answers, empty for a box with no agent that signs in.
+	agentStatus string
+	// loginErr is what the box's agent-login ends with, standing in for a dropped connection mid-offer.
+	loginErr error
 	// probeDenied has the tailnet deny the live ssh probe, the shape of a
 	// tailnet missing its ssh ACL rule for tag:smith.
 	probeDenied bool
@@ -131,6 +135,11 @@ func (s *setupSSH) Run(_ context.Context, name string, args []string, stdin io.R
 	case isSubcommand(remoteCmd, "setup"):
 		s.hardened = true
 		return s.phaseErr
+	case isSubcommand(remoteCmd, "agent-status"):
+		_, err := io.WriteString(stdout, s.agentStatus)
+		return err
+	case strings.Contains(remoteCmd, "'agent-login'"):
+		return s.loginErr
 	case isSubcommand(remoteCmd, "close-public-ssh"):
 		s.closed = true
 		return nil
@@ -289,7 +298,7 @@ func runSetupAsBuilt(t *testing.T, dir string, ssh *setupSSH, args ...string) (s
 	t.Helper()
 	cmd := newMachineCmd(
 		func() (config.Home, error) { return config.NewHome(dir), nil },
-		ssh, &fakeDialer{}, provider.SystemClock(),
+		ssh, &fakeDialer{}, provider.SystemClock(), setupSignIn{},
 	)
 	cmd.SetArgs(append([]string{"setup"}, args...))
 	var out, errBuf bytes.Buffer
@@ -657,7 +666,7 @@ func TestSetupTellsAKeyRefusalApartFromAnUnreachableBox(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			cmd := newMachineCmd(
 				func() (config.Home, error) { return config.NewHome(t.TempDir()), nil },
-				unconnectableSSH{stderr: tt.stderr}, &fakeDialer{}, provider.SystemClock(),
+				unconnectableSSH{stderr: tt.stderr}, &fakeDialer{}, provider.SystemClock(), setupSignIn{},
 			)
 			cmd.SetArgs([]string{"setup", "--smith-version", "0.2.0", "root@203.0.113.10"})
 			var out bytes.Buffer

@@ -14,6 +14,7 @@ import (
 	"github.com/byranZA/smith/internal/config"
 	"github.com/byranZA/smith/internal/connection"
 	"github.com/byranZA/smith/internal/inventory"
+	"github.com/byranZA/smith/internal/provider"
 	"github.com/byranZA/smith/internal/relay"
 	"github.com/byranZA/smith/internal/secret"
 	"github.com/byranZA/smith/internal/shipped"
@@ -48,8 +49,9 @@ const smithLogin = "smith"
 //
 // A run that gets all the way through ends by proving the target the box is
 // reachable by from now on and registering it — the address setup used to print
-// once and throw away.
-func newSetupCmd(resolve homeResolver, exec connection.Exec) *cobra.Command {
+// once and throw away — and then listing each agent's sign-in, offering a login
+// for those not signed in.
+func newSetupCmd(resolve homeResolver, exec connection.Exec, signIn setupSignIn, clock provider.Clock) *cobra.Command {
 	var accessFlag, authKeyRef, blueprintName, boxName, boxTarget, smithVersion string
 	cmd := &cobra.Command{
 		Use:         "setup <login>@<host>",
@@ -236,7 +238,7 @@ cannot connect to exits 3, and a run that stops after some phases exits 1.
 				addressed:  target,
 				names:      names,
 			}
-			return concludeSetup(ctx, exec, home, conclusion, stdout, stderr)
+			return concludeSetup(ctx, exec, home, conclusion, signIn, clock, stdout, stderr)
 		},
 	}
 	cmd.Flags().StringVar(&accessFlag, "access", "",
@@ -533,7 +535,7 @@ type setupConclusion struct {
 // A box that will not answer is provisioned but unregistered: the phases
 // genuinely completed, so this reports the partial outcome and names the
 // command that registers the box later rather than failing the setup.
-func concludeSetup(ctx context.Context, exec connection.Exec, home config.Home, c setupConclusion, stdout, stderr io.Writer) error {
+func concludeSetup(ctx context.Context, exec connection.Exec, home config.Home, c setupConclusion, signIn setupSignIn, clock provider.Clock, stdout, stderr io.Writer) error {
 	name, _ := inventory.Name(c.names)
 	target, err := provenTarget(ctx, exec, c)
 	if errors.Is(err, connection.ErrConnect) {
@@ -554,7 +556,7 @@ func concludeSetup(ctx context.Context, exec connection.Exec, home config.Home, 
 	if _, err := fmt.Fprint(stdout, registeredReport(c.names, target, moved)); err != nil {
 		return fmt.Errorf("write registration: %w", err)
 	}
-	return nil
+	return offerSetupSignIn(ctx, exec, signIn, clock, name, reachedTarget(c), stdout, stderr)
 }
 
 // provenTarget returns the target the box is reached by from now on, having
@@ -582,6 +584,16 @@ func provenTarget(ctx context.Context, exec connection.Exec, c setupConclusion) 
 		return "", fmt.Errorf("probe %s: %w", target, err)
 	}
 	return target, nil
+}
+
+// reachedTarget is the smith-user address setup itself reached the box at: the
+// tailnet address in tailscale mode, the host otherwise. Unlike an operator's
+// --target it is one smith knows answers, so the sign-in conclusion uses it.
+func reachedTarget(c setupConclusion) string {
+	if c.accessMode == "tailscale" {
+		return smithTarget(c.tailnetIP)
+	}
+	return smithTarget(c.names.Host)
 }
 
 // smithTarget is the ongoing ssh target for a box reachable at host.

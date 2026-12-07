@@ -229,6 +229,21 @@ func Connect(ctx context.Context, exec connection.Exec, replace Execer, v Verb, 
 	return nil
 }
 
+// Attach is Connect for a caller that must outlive the connection: it runs
+// `ssh -t` as a child with the given terminal streams and returns when it
+// ends, rather than replacing smith with it. The box's own exit code is not
+// classified, so a dropped connection or a failed verb is just an error the
+// caller may choose to carry on past.
+func Attach(ctx context.Context, exec connection.Exec, v Verb, stdin io.Reader, stdout, stderr io.Writer) error {
+	if err := check(ctx, connection.New(v.Target, exec), v, stderr); err != nil {
+		return err
+	}
+	if err := exec.Run(ctx, "ssh", connection.TerminalArgs(v.Target, v.connectCmd()), stdin, stdout, stderr); err != nil {
+		return fmt.Errorf("attach to box %s: %w", v.Target, err)
+	}
+	return nil
+}
+
 // check asks the box whether it would accept a command relayed by this smith,
 // and answers with the same typed outcomes a relayed verb's own failure comes
 // back as — a version mismatch, a box with no smith, or a box that could not

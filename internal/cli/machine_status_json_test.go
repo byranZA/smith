@@ -98,7 +98,7 @@ func runStatus(t *testing.T, dir string, exec connection.Exec, args ...string) (
 	t.Helper()
 	cmd := newMachineCmd(
 		func() (config.Home, error) { return config.NewHome(dir), nil },
-		exec, &fakeDialer{}, provider.SystemClock(),
+		exec, &fakeDialer{}, provider.SystemClock(), setupSignIn{},
 	)
 	cmd.SetArgs(append([]string{"status"}, args...))
 	var out, errBuf bytes.Buffer
@@ -121,5 +121,67 @@ func TestMachineStatusJSONOfAnUnregisteredNameThatDoesNotAnswerPrintsNoDocument(
 	}
 	if code != 3 {
 		t.Errorf("exit code = %d, want 3 as without --json", code)
+	}
+}
+
+// agentBoxSSH is a set-up box whose agent-status relay answers agentStatus.
+type agentBoxSSH struct {
+	agentStatus string
+	agentFails  bool
+}
+
+func (a agentBoxSSH) Run(ctx context.Context, name string, args []string, in io.Reader, stdout, stderr io.Writer) error {
+	remoteCmd := args[len(args)-1]
+	if strings.Contains(remoteCmd, "'agent-status'") {
+		if a.agentFails {
+			return refusedExit{}
+		}
+		_, err := io.WriteString(stdout, a.agentStatus)
+		return err
+	}
+	allPhases := `["` + strings.Join(bootstrap.Phases, `","`) + `"]`
+	return probeBoxSSH{probeOutputWithMarker(`{"schema_version":2,"access_mode":"public","completed_phases":`+allPhases+`}`, "allow")}.Run(ctx, name, args, in, stdout, stderr)
+}
+
+func TestMachineStatusJSONCarriesEachAgentsSignIn(t *testing.T) {
+	t.Parallel()
+	exec := agentBoxSSH{agentStatus: `[{"name":"claude","method":"login","earliest_end":"2099-12-12T12:00:00Z","latest_end":"2099-12-19T12:00:00Z"},{"name":"codex","method":"env_key"}]`}
+	stdout, _, _ := runStatus(t, t.TempDir(), exec, "root@203.0.113.10", "--json")
+
+	want := `"agents":[{"name":"claude","method":"login","earliest_end":"2099-12-12T12:00:00Z","latest_end":"2099-12-19T12:00:00Z"},{"name":"codex","method":"env_key"}]}` + "\n"
+	if !strings.HasSuffix(stdout, want) {
+		t.Errorf("status JSON = %s, want it to end with %s", stdout, want)
+	}
+}
+
+func TestMachineStatusShowsEachAgentsSignIn(t *testing.T) {
+	t.Parallel()
+	exec := agentBoxSSH{agentStatus: `[{"name":"claude","method":"login","earliest_end":"2099-12-12T12:00:00Z","latest_end":"2099-12-19T12:00:00Z"}]`}
+	stdout, _, _ := runStatus(t, t.TempDir(), exec, "root@203.0.113.10")
+
+	if want := "  claude: signed in · ends between 12 Dec and 19 Dec\n"; !strings.Contains(stdout, want) {
+		t.Errorf("status = %s, want it to contain %q", stdout, want)
+	}
+}
+
+func TestMachineStatusShowsAnUnreadableAgentAndTheRest(t *testing.T) {
+	t.Parallel()
+	exec := agentBoxSSH{agentStatus: `[{"name":"claude","method":"unreadable"}]`}
+	stdout, _, code := runStatus(t, t.TempDir(), exec, "root@203.0.113.10")
+
+	if want := "  claude: sign-in could not be read\n"; !strings.Contains(stdout, want) {
+		t.Errorf("status = %s, want it to contain %q", stdout, want)
+	}
+	if !strings.Contains(stdout, "✓ matches") || code != 0 {
+		t.Errorf("status = %s (exit %d), want the rest of the status shown", stdout, code)
+	}
+}
+
+func TestMachineStatusWithNoAgentAnswerShowsNoAgents(t *testing.T) {
+	t.Parallel()
+	stdout, _, _ := runStatus(t, t.TempDir(), agentBoxSSH{agentFails: true}, "root@203.0.113.10", "--json")
+
+	if strings.Contains(stdout, `"agents"`) {
+		t.Errorf("status JSON = %s, want no agents section", stdout)
 	}
 }
