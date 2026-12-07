@@ -133,18 +133,39 @@ func TestCodexParseStatus(t *testing.T) {
 	if !ok {
 		t.Fatal("codex adapter has no sign-in capability")
 	}
-	if got := login.StatusCommand(); got.Name != "codex" || !reflect.DeepEqual(got.Args, []string{"login", "status"}) {
-		t.Errorf("StatusCommand() = %+v", got)
-	}
-	if got := login.LoginCommand(); !got.Attached || !reflect.DeepEqual(got.Args, []string{"login", "--device-auth"}) {
-		t.Errorf("LoginCommand() = %+v", got)
-	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := login.ParseStatus(tt.output, tt.code); !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("ParseStatus(%q, %d) = %+v, want %+v", tt.output, tt.code, got, tt.want)
 			}
 		})
+	}
+}
+
+func codexLogin(t *testing.T) agent.Login {
+	t.Helper()
+	adapter, err := agent.Lookup("codex")
+	if err != nil {
+		t.Fatal(err)
+	}
+	login, ok := adapter.(agent.Login)
+	if !ok {
+		t.Fatal("codex adapter has no sign-in capability")
+	}
+	return login
+}
+
+func TestCodexStatusCommandIsLoginStatus(t *testing.T) {
+	t.Parallel()
+	if got := codexLogin(t).StatusCommand(); got.Name != "codex" || !reflect.DeepEqual(got.Args, []string{"login", "status"}) {
+		t.Errorf("StatusCommand() = %+v, want codex login status", got)
+	}
+}
+
+func TestCodexLoginCommandIsAttachedDeviceAuth(t *testing.T) {
+	t.Parallel()
+	if got := codexLogin(t).LoginCommand(); !got.Attached || !reflect.DeepEqual(got.Args, []string{"login", "--device-auth"}) {
+		t.Errorf("LoginCommand() = %+v, want attached codex login --device-auth", got)
 	}
 }
 
