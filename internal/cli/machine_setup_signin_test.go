@@ -87,3 +87,23 @@ func TestSetupOnABoxWithNoLoginAgentOffersNothing(t *testing.T) {
 		t.Errorf("exit = %d, exec %v, stdout %q, want 0 and no offer", code, execer.calls, stdout)
 	}
 }
+
+func TestSetupWithATargetStillListsSignInsOverTheReachedAddress(t *testing.T) {
+	dir := t.TempDir()
+	cmd := newSetupCmd(
+		func() (config.Home, error) { return config.NewHome(dir), nil },
+		&setupSSH{agentStatus: agentsBothOut},
+		setupSignIn{connect: &fakeExec{}, term: &scriptedTerminal{attended: false}},
+	)
+	var out, errBuf bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetErr(&errBuf)
+	cmd.SilenceUsage, cmd.SilenceErrors = true, true
+	cmd.SetArgs([]string{"--smith-version", "0.2.0", "--name", "dev", "--target", "mybox", "root@203.0.113.10"})
+	if code := codeFromError(cmd.Execute()); code != 0 {
+		t.Fatalf("exit = %d (stderr: %s)", code, errBuf.String())
+	}
+	if !strings.Contains(out.String(), "smith machine auth dev claude") {
+		t.Errorf("stdout = %q, want the auth command for claude", out.String())
+	}
+}

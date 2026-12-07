@@ -555,10 +555,7 @@ func concludeSetup(ctx context.Context, exec connection.Exec, home config.Home, 
 	if _, err := fmt.Fprint(stdout, registeredReport(c.names, target, moved)); err != nil {
 		return fmt.Errorf("write registration: %w", err)
 	}
-	if c.target != "" {
-		return nil
-	}
-	return offerSetupSignIn(ctx, exec, signIn, name, target, stdout, stderr)
+	return offerSetupSignIn(ctx, exec, signIn, name, reachedTarget(c), stdout, stderr)
 }
 
 // provenTarget returns the target the box is reached by from now on, having
@@ -586,6 +583,16 @@ func provenTarget(ctx context.Context, exec connection.Exec, c setupConclusion) 
 		return "", fmt.Errorf("probe %s: %w", target, err)
 	}
 	return target, nil
+}
+
+// reachedTarget is the smith-user address setup itself reached the box at: the
+// tailnet address in tailscale mode, the host otherwise. Unlike an operator's
+// --target it is one smith knows answers, so the sign-in conclusion uses it.
+func reachedTarget(c setupConclusion) string {
+	if c.accessMode == "tailscale" {
+		return smithTarget(c.tailnetIP)
+	}
+	return smithTarget(c.names.Host)
 }
 
 // smithTarget is the ongoing ssh target for a box reachable at host.
