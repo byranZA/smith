@@ -17,10 +17,22 @@ func TestClaudeRunsHeadlessWithNoApprovalPrompts(t *testing.T) {
 	want := Command{
 		Name: "claude",
 		Args: []string{"--permission-mode", "auto", "--print", "do #43"},
-		Env:  []string{"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1"},
 	}
-	if got.Name != want.Name || !slices.Equal(got.Args, want.Args) || !slices.Equal(got.Env, want.Env) {
+	if got.Name != want.Name || !slices.Equal(got.Args, want.Args) {
 		t.Errorf("Unattended() = %+v, want %+v", got, want)
+	}
+}
+
+func TestClaudeUnattendedAllowsBackgroundSubagents(t *testing.T) {
+	adapter, err := Lookup("claude")
+	if err != nil {
+		t.Fatalf("Lookup(claude) error = %v", err)
+	}
+
+	got := adapter.Unattended("do #43", Options{})
+
+	if slices.Contains(got.Env, "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1") {
+		t.Errorf("Unattended().Env = %q, want no CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1", got.Env)
 	}
 }
 
