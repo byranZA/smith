@@ -17,7 +17,6 @@ func TestClaudeRunsHeadlessWithNoApprovalPrompts(t *testing.T) {
 	want := Command{
 		Name: "claude",
 		Args: []string{"--permission-mode", "auto", "--print", "do #43"},
-		Env:  []string{"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1"},
 	}
 	if got.Name != want.Name || !slices.Equal(got.Args, want.Args) || !slices.Equal(got.Env, want.Env) {
 		t.Errorf("Unattended() = %+v, want %+v", got, want)

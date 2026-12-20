@@ -88,14 +88,13 @@ func Known() []string {
 type claude struct{}
 
 // Unattended runs claude headless in auto permission mode, so it asks for no
-// approval, with background tasks disabled so nothing outlives the run.
+// approval.
 // claude's own --effort scale includes smith's, so effort passes through.
 func (c claude) Unattended(prompt string, opts Options) Command {
 	args := append([]string{"--permission-mode", "auto"}, c.options(opts)...)
 	return Command{
 		Name: "claude",
 		Args: append(args, "--print", prompt),
-		Env:  []string{"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1"},
 	}
 }
 
