@@ -17,7 +17,7 @@ presets:
     effort: medium
   codex:
     agent: codex
-    model: gpt-6.1-sol
+    model: gpt-6.2-sol
     effort: medium
 
 # The preset each role runs on. work works each task, attached or not. Unset,
