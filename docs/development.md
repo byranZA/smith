@@ -4,10 +4,7 @@ For anyone working *in* the repository — the author and the agents smith runs.
 Smith is not accepting outside pull requests yet; see
 [CONTRIBUTING.md](../CONTRIBUTING.md).
 
-This page covers setting a machine up, the quality gate, and how changes land.
-How to write Go here is the `coding-standards` skill
-(`.claude/skills/coding-standards/`); why smith is shaped the way it is, and how
-work is tracked, is [AGENTS.md](../AGENTS.md).
+This page covers machine setup, the quality gate and how changes land. See the [coding standards](coding-standards/README.md) for how to write Go here and [AGENTS.md](../AGENTS.md) for project boundaries and issue tracking.
 
 ## Set up a fresh machine
 

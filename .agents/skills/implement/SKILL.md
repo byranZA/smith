@@ -28,7 +28,7 @@ A path into the main checkout is a wrong edit, however right the change.
    ```
 
    `<type>` is the Conventional Commits type the change will use (`feat`, `fix`, `chore`…). The step is done when `git -C ../smith-<n> status` shows a clean tree on the new branch.
-3. **Implement test-first.** Follow the `tdd` skill and the `coding-standards` skill. Each behaviour starts as a test you watched go *red* for the reason the issue describes, then goes green.
+3. **Implement test-first.** Follow the `tdd` skill and the [coding standards](../../../docs/coding-standards/README.md). Each behaviour starts as a test you watched go *red* for the reason the issue describes, then goes green.
 4. **Verify.** Run the checks `AGENTS.md` names in the worktree. The step is done when `make check` exits zero and its output carries no "not installed; skipping" note. A skip note means a tool never ran: install it with `make tools-install` and run the checks again.
 5. **Commit.** One Conventional Commit referencing the issue, as `AGENTS.md` says. Leave it unpushed.
 
