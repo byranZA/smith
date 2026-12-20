@@ -8,9 +8,9 @@ This page covers machine setup, the quality gate and how changes land. See the [
 
 ## Set up a fresh machine
 
-You need Go 1.26+ and `git`. `go.mod` pins the toolchain at go1.26.11 with a
-`toolchain` line, so an older 1.26 downloads and runs the pinned one on first
-use; `go version` inside the repo shows it. Clone, then install the dev tools:
+You need Go 1.26+ and `git`. The `toolchain` line in `go.mod` specifies go1.26.12. With automatic toolchain selection enabled, older Go 1.26 versions download it on first use. Run `go version` inside the repository to check the active version.
+
+Clone the repository, then install the development tools.
 
 ```bash
 make tools-install                          # golangci-lint, govulncheck, goimports
