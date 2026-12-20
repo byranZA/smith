@@ -2,9 +2,13 @@
 
 Smith turns a fresh VPS into a ready-to-use remote development machine and manages coding agents across the repositories on it. The user brings the machine; smith provisions it, then runs the delegation loop for the coding agents it manages.
 
-The `coding-standards` skill (`.claude/skills/coding-standards/`) covers *how* to write code and docs in this repo. This file is the *why* and the boundaries.
+## Coding standards
+
+Before writing, changing or reviewing code, Markdown or agent prompts, read and follow the [coding standards](docs/coding-standards/README.md) and the applicable guides linked there.
 
 ## Agent skills
+
+Use [implement](.agents/skills/implement/SKILL.md) to work on an issue and [release](.agents/skills/release/SKILL.md) to ship a release.
 
 ### Issue tracker
 
@@ -22,10 +26,9 @@ Single-context: `CONTEXT.md` and `docs/adr/` at the repo root. See `docs/agents/
 
 These hold for every agent working a task here, in the smith loop or not.
 
-- **Standards:** load the `coding-standards` skill before your first edit to any code, Markdown or agent prompt.
-- **Checks:** `make check` before handing work back, and `make race` for anything concurrent. A green `make check` can hide a skipped lint: the `coding-standards` skill's `GO.md` says how to read it.
+- **Checks:** `make check` before handing work back, and `make race` for anything concurrent. Check the output for [skipped lint](docs/coding-standards/GO.md#gate).
 - **Commits:** Conventional Commits that reference the issue, such as `feat: <summary> (#123)`.
-- **Guardrails:** `.claude/` (settings and skills) and `.smith/` (below) change only in a task that names them.
+- **Guardrails:** `.agents/skills/`, `docs/coding-standards/` and `.smith/` (below) change only in a task that names them.
 
 ## `.smith/` is production
 

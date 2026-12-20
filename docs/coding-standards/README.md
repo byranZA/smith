@@ -1,8 +1,3 @@
----
-name: coding-standards
-description: Coding standards for the smith Go CLI. Use when writing, modifying, or reviewing any code, Markdown, or agent prompt in this project.
----
-
 # Coding Standards
 
 The rules that hold for all work here. Read the companion for what you are touching:

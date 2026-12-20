@@ -99,7 +99,7 @@ func TestWithin(t *testing.T) {
 
 ## Gate
 
-[docs/development.md](../../../docs/development.md) owns machine setup, the tool pins and the gate. Read it once on a fresh checkout.
+[docs/development.md](../development.md) owns machine setup, the tool pins and the gate. Read it once on a fresh checkout.
 
 **`make lint` and `make vuln` skip with a note and exit zero when their tool is absent**, so `make check` can report green having linted nothing. Read the output for the skip note; `make tools-install` fixes it.
 
