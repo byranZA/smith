@@ -7,6 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/byranZA/smith/internal/agent"
 	"github.com/byranZA/smith/internal/repofile"
 )
 
@@ -73,7 +74,7 @@ that would add it are printed instead, and --yes adds it.
 			return offerPointer(cmd, repo, term)
 		},
 	}
-	cmd.Flags().StringVar(&values.Agent, "agent", "", "the agent of the starter's preset, which is named for it (default claude)")
+	cmd.Flags().StringVar(&values.Agent, "agent", agent.Default, "the agent of the starter's preset, which is named for it")
 	cmd.Flags().StringVar(&values.Model, "model", "", "the model of the starter's preset")
 	cmd.Flags().StringVar(&values.Effort, "effort", "", "the effort of the starter's preset (low, medium, high)")
 	return cmd

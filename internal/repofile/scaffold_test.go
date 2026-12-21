@@ -153,28 +153,43 @@ func TestTheUneditedStarterRunsTheWorkRoleOnClaudeAlone(t *testing.T) {
 	}
 }
 
-func TestTheStarterDocumentsEverySettingWithAnExample(t *testing.T) {
+func TestStarterExamplesLoadForTheSelectedAgent(t *testing.T) {
 	t.Parallel()
-	repo := locate(t, t.TempDir())
-	scaffold(t, repo, repofile.Preset{})
-	data, err := os.ReadFile(repo.Path())
-	if err != nil {
-		t.Fatal(err)
+	tests := []struct {
+		name, agent, preset string
+		roles               map[string]string
+	}{
+		{"default", "", "claude", map[string]string{"work": "claude", "review": "claude"}},
+		{"claude", "claude", "claude", map[string]string{"work": "claude", "review": "claude"}},
+		{"codex", "codex", "codex", map[string]string{"work": "codex", "review": "codex"}},
+		{"pi", "pi", "pi", map[string]string{"work": "pi"}},
 	}
-	example := regexp.MustCompile(`(?m)^( *)# ((?:  )*[a-z]+:(?: |$))`).ReplaceAll(data, []byte("$1$2"))
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			repo := locate(t, t.TempDir())
+			scaffold(t, repo, repofile.Preset{Agent: tt.agent})
+			data, err := os.ReadFile(repo.Path())
+			if err != nil {
+				t.Fatal(err)
+			}
+			example := regexp.MustCompile(`(?m)^( *)# ((?:  )*[a-z_]+:(?: |$))`).ReplaceAll(data, []byte("$1$2"))
 
-	got, err := repofile.Parse(example)
+			got, err := repofile.Parse(example)
 
-	off := false
-	want := repofile.File{
-		Presets: map[string]repofile.Preset{"claude": {Agent: "claude", Model: "opus", Effort: "high"}},
-		Roles:   map[string]string{"work": "claude", "review": "claude"},
-		Push:    &off, Prepare: "uv sync",
-		Labels: repofile.Labels{Agent: "ready-for-agent", Human: "ready-for-human", Spec: "spec"},
-		Stack:  repofile.Stack{Up: "docker compose up -d --wait", Down: "docker compose down"},
-	}
-	if err != nil || !reflect.DeepEqual(got, want) {
-		t.Errorf("Parse(starter with its examples uncommented) = %+v, %v; want %+v", got, err, want)
+			off := false
+			want := repofile.File{
+				Presets: map[string]repofile.Preset{tt.preset: {Agent: tt.preset, Effort: "high"}},
+				Roles:   tt.roles,
+				Limits:  repofile.Limits{AgentRuns: 20, TaskAttempts: 2},
+				Push:    &off, Prepare: "uv sync",
+				Labels: repofile.Labels{Agent: "ready-for-agent", Human: "ready-for-human", Spec: "spec"},
+				Stack:  repofile.Stack{Up: "docker compose up -d --wait", Down: "docker compose down"},
+			}
+			if err != nil || !reflect.DeepEqual(got, want) {
+				t.Errorf("Parse(starter with its examples uncommented) = %+v, %v; want %+v", got, err, want)
+			}
+		})
 	}
 }
 
@@ -303,5 +318,29 @@ func TestScaffoldStarterShowsACommentedTaskAttempts(t *testing.T) {
 	}
 	if want := "#   task_attempts: 2\n"; !strings.Contains(string(data), want) {
 		t.Errorf("starter lacks %q:\n%s", want, data)
+	}
+}
+
+func TestStarterShowsWhereToSetTheModel(t *testing.T) {
+	t.Parallel()
+	repo := locate(t, t.TempDir())
+	scaffold(t, repo, repofile.Preset{Agent: "codex"})
+	data, err := os.ReadFile(repo.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`    # model: ""`, "https://github.com/byranZA/smith/blob/main/docs/loop.md#the-repo-file"} {
+		if !strings.Contains(string(data), want) {
+			t.Errorf("codex starter lacks %q", want)
+		}
+	}
+}
+
+func TestScaffoldKeepsLineBreaksInsideTheModel(t *testing.T) {
+	t.Parallel()
+	repo := locate(t, t.TempDir())
+	scaffold(t, repo, repofile.Preset{Model: "name\npush: false"})
+	if got := readRepoFile(t, repo).Presets["claude"].Model; got != "name\npush: false" {
+		t.Errorf("starter model = %q, want %q", got, "name\npush: false")
 	}
 }

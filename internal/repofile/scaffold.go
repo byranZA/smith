@@ -5,10 +5,13 @@ import (
 	_ "embed"
 	"fmt"
 	"io/fs"
-	"regexp"
+	"strconv"
+	"strings"
+	"text/template"
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/byranZA/smith/internal/agent"
 	"github.com/byranZA/smith/internal/starter"
 )
 
@@ -20,7 +23,7 @@ const (
 )
 
 //go:embed starter.yaml
-var starterFile []byte
+var starterFile string
 
 //go:embed guide.md
 var guideFile []byte
@@ -62,45 +65,34 @@ func Scaffold(repo Repo, values Preset) ([]Outcome, error) {
 	return outcomes, nil
 }
 
-// starterAgent is the agent the starter's preset names, and names it after.
-const starterAgent = "claude"
-
-// placeholder is one line of the starter that render fills in: the value to
-// set, the line's text as the starter writes it, and the line to write in its
-// place, with %s standing for the value as YAML.
-type placeholder struct {
-	key, value, text, line string
+// render returns a starter with one preset named for the selected agent.
+func render(values Preset) ([]byte, error) {
+	if values.Agent == "" {
+		values.Agent = agent.Default
+	}
+	data := struct {
+		Preset
+		Default string
+	}{values, agent.Default}
+	tmpl, err := template.New("starter").Funcs(template.FuncMap{"scalar": scalar}).Parse(starterFile)
+	if err != nil {
+		return nil, fmt.Errorf("parse repo starter: %w", err)
+	}
+	var buf bytes.Buffer
+	if err := tmpl.Execute(&buf, data); err != nil {
+		return nil, fmt.Errorf("render repo starter: %w", err)
+	}
+	return buf.Bytes(), nil
 }
 
-// render returns the starter with its preset filled in from values: the agent
-// in place of starterAgent, in the preset's name, its agent and the work role,
-// and each model or effort set uncommented in place of its placeholder line.
-func render(values Preset) ([]byte, error) {
-	content := starterFile
-	placeholders := []placeholder{
-		{"model", values.Model, "# model: opus", "    model: %s"},
-		{"effort", values.Effort, "# effort: high", "    effort: %s"},
+// scalar returns a string encoded as a YAML scalar for the starter.
+func scalar(value string) (string, error) {
+	if strings.ContainsAny(value, "\r\n\u0085\u2028\u2029") {
+		return strconv.Quote(value), nil
 	}
-	if values.Agent != starterAgent {
-		placeholders = append(placeholders,
-			placeholder{"preset", values.Agent, starterAgent + ":", "  %s:"},
-			placeholder{"agent", values.Agent, "agent: " + starterAgent, "    agent: %s"},
-			placeholder{WorkRole, values.Agent, WorkRole + ": " + starterAgent, "  " + WorkRole + ": %s"},
-		)
+	encoded, err := yaml.Marshal(value)
+	if err != nil {
+		return "", fmt.Errorf("encode starter value: %w", err)
 	}
-	for _, p := range placeholders {
-		if p.value == "" {
-			continue
-		}
-		line := regexp.MustCompile(`(?m)^ *` + regexp.QuoteMeta(p.text) + `$`)
-		if !line.Match(content) {
-			return nil, fmt.Errorf("render repo file %s: the starter carries no placeholder for it", p.key)
-		}
-		scalar, err := yaml.Marshal(p.value)
-		if err != nil {
-			return nil, fmt.Errorf("render repo file %s: %w", p.key, err)
-		}
-		content = line.ReplaceAllLiteral(content, fmt.Appendf(nil, p.line, bytes.TrimSuffix(scalar, []byte("\n"))))
-	}
-	return content, nil
+	return strings.TrimSuffix(string(encoded), "\n"), nil
 }
