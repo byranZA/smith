@@ -145,3 +145,12 @@ func TestRepoInitRefusesWhenTheReposSmithSymlinksToTheConfigHome(t *testing.T) {
 		t.Errorf("config home holds %v, want it unchanged", entries)
 	}
 }
+
+func TestRepoInitHelpShowsTheDefaultAgent(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	out, stderr, code := runRepoInit(t, root, root, t.TempDir(), "--help")
+	if code != 0 || !strings.Contains(out, `(default "claude")`) {
+		t.Errorf("repo init --help = %q, %q, exit %d, want claude as the flag default", out, stderr, code)
+	}
+}

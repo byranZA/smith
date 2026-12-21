@@ -497,7 +497,7 @@ smith's own small scale for how hard an agent should think, which each agent ada
 _Avoid_: thinking level, reasoning effort (each agent's own name for it).
 
 **Preset**:
-A named, complete agent setting: an **agent**, a **model** valid for that agent, and an **effort**. A preset is always chosen whole and by name, so a model never outlives the agent it belongs to, which separate agent and model settings let happen. A repo defines its own presets under names it chooses, in its **repo file**. A **role** names the preset it uses by default, and a **task** may name another for its own work, though never for the **review** ([ADR-0022](./docs/adr/0022-presets-and-roles.md)).
+A named choice of **agent** with an optional **model** and **effort**, chosen as a whole from the **repo file** so the model stays with its agent. An empty or omitted model or effort leaves that choice to the agent, and a **task** may override the **work** role’s preset but never the **review** role’s ([ADR-0022](./docs/adr/0022-presets-and-roles.md)).
 _Avoid_: profile (already avoided for the blueprint), persona, tier, agent config.
 
 **Role**:

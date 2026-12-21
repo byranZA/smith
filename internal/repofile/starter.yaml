@@ -3,7 +3,8 @@
 # default. For one run, `smith loop run --preset` picks another preset,
 # `--agent` builds a one-off one, `--model` and `--effort` change the preset's
 # model and effort, and `--no-push` turns pushing off, without editing this
-# file.
+# file. For a worked example with multiple presets, see
+# https://github.com/byranZA/smith/blob/main/docs/loop.md#the-repo-file
 
 # The agent settings this repo runs on, each a named preset: the coding agent
 # (claude, codex or pi), the model it runs, passed to it verbatim, and how hard
@@ -11,18 +12,32 @@
 # leaves it to the agent's own default. Name presets as you like, in lowercase
 # letters, digits and hyphens, and define as many as you need.
 presets:
-  claude:
-    agent: claude
-    # model: opus
+  {{scalar .Agent}}:
+    agent: {{scalar .Agent}}
+{{- if .Model}}
+    model: {{scalar .Model}}
+{{- else}}
+    # Set model to a name the agent accepts. Empty uses its default.
+    # model: ""
+{{- end}}
+{{- if .Effort}}
+    effort: {{scalar .Effort}}
+{{- else}}
     # effort: high
+{{- end}}
 
 # The preset each role runs on. work works each task, attached or not. Unset,
-# it runs claude with the agent's own model and effort.
+# it runs {{.Default}} with the agent's own model and effort.
 roles:
-  work: claude
+  work: {{scalar .Agent}}
   # review runs once on the work branch when an unattended run closes the last
   # task, and files what it finds as tasks. Unset, nothing is reviewed.
-  # review: claude
+{{- if eq .Agent "pi"}}
+  # Pi needs a custom review prompt in .smith/review.md because the
+  # built-in prompt requires subagents.
+{{- else}}
+  # review: {{scalar .Agent}}
+{{- end}}
 
 # Whether the loop pushes the work branch to origin, under its own name, after
 # each task it lands. Unset, it pushes; `smith loop run --no-push` turns it off
