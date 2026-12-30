@@ -18,30 +18,37 @@ import (
 )
 
 // loginRunner runs an agent's attached login command on the terminal this
-// process holds, returning its exit code and everything it printed; a command
-// that cannot start reports -1.
+// process holds, returning its exit code and any requested failure output.
+// A command that cannot start reports -1.
 type loginRunner func(ctx context.Context, cmd agent.Command) (output string, exitCode int)
 
-// runLoginCommand runs cmd the way the loop launches an agent, under mise exec, with the operator's terminal as its own while keeping a copy of
-// what it printed.
+// runLoginCommand runs cmd under mise exec with the operator's terminal as its own.
+// Only a login requesting diagnostics gets a copy of its output.
 func runLoginCommand(ctx context.Context, cmd agent.Command) (string, int) {
 	argv := systemAgentArgv(cmd)
 	proc := exec.CommandContext(ctx, argv[0], argv[1:]...) // #nosec G204 -- the adapter names the command.
 	proc.Env = append(os.Environ(), cmd.Env...)
-	var printed bytes.Buffer
+	var stdout, stderr bytes.Buffer
 	proc.Stdin = os.Stdin
-	proc.Stdout = io.MultiWriter(os.Stdout, &printed)
-	proc.Stderr = io.MultiWriter(os.Stderr, &printed)
-	err := proc.Run()
-	var exitErr *exec.ExitError
-	switch {
-	case err == nil:
-		return printed.String(), 0
-	case errors.As(err, &exitErr):
-		return printed.String(), exitErr.ExitCode()
-	default:
-		return printed.String(), -1
+	proc.Stdout = os.Stdout
+	proc.Stderr = os.Stderr
+	if cmd.CaptureLoginOutput {
+		proc.Stdout = io.MultiWriter(os.Stdout, &stdout)
+		proc.Stderr = io.MultiWriter(os.Stderr, &stderr)
 	}
+	err := proc.Run()
+	if err == nil {
+		return "", 0
+	}
+	var printed string
+	if cmd.CaptureLoginOutput {
+		printed = stdout.String() + "\n" + stderr.String()
+	}
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) {
+		return printed, exitErr.ExitCode()
+	}
+	return printed, -1
 }
 
 // signInFor reads the named agent's sign-in through its status command.

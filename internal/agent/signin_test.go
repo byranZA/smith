@@ -151,7 +151,7 @@ func TestLoginCommandsRunAttached(t *testing.T) {
 	t.Parallel()
 	for _, want := range []agent.Command{
 		{Name: "claude", Args: []string{"auth", "login"}, Attached: true},
-		{Name: "codex", Args: []string{"login", "--device-auth"}, Attached: true},
+		{Name: "codex", Args: []string{"login", "--device-auth"}, Attached: true, CaptureLoginOutput: true},
 	} {
 		t.Run(want.Name, func(t *testing.T) {
 			t.Parallel()

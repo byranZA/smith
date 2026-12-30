@@ -21,6 +21,8 @@ type Command struct {
 	// Attached commands read the operator's terminal and own it until they
 	// exit; the rest read no input.
 	Attached bool
+	// CaptureLoginOutput copies a login's stdout and stderr in memory for failure diagnostics.
+	CaptureLoginOutput bool
 	// HoldStderr keeps an unattended command's stderr from the operator unless
 	// the command fails, for agents whose activity stream on it is noise.
 	HoldStderr bool

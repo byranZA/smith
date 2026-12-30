@@ -47,7 +47,7 @@ func (codex) options(opts Options) []string {
 // LoginCommand runs codex's own login by device code, which needs no browser
 // on the box.
 func (codex) LoginCommand() Command {
-	return Command{Name: "codex", Args: []string{"login", "--device-auth"}, Attached: true}
+	return Command{Name: "codex", Args: []string{"login", "--device-auth"}, Attached: true, CaptureLoginOutput: true}
 }
 
 // codexDeviceAuthTimeout is what codex prints when no code was ever accepted,

@@ -1,0 +1,104 @@
+package cli
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/byranZA/smith/internal/blueprint"
+	"github.com/byranZA/smith/internal/hint"
+	"github.com/byranZA/smith/internal/provider"
+)
+
+func TestClaudeLoginInheritsTheOperatorsStreams(t *testing.T) {
+	const script = `#!/bin/sh
+if [ "$2" = status ]; then
+    echo '{"authMethod":"claude.ai"}'
+    exit 0
+fi
+test -f /dev/fd/1 && test -f /dev/fd/2 || exit 2
+echo "open browser"
+echo "paste code" >&2
+read -r code
+test "$code" = example
+`
+	for _, tt := range []struct {
+		name, input, stdout, stderr string
+		code                        int
+	}{
+		{"accepted", "example\n", "open browser\nclaude: signed in · end unknown, update claude\n", "paste code\n", 0},
+		{"rejected", "wrong\n", "open browser\n", "paste code\nclaude login did not finish: claude is still not signed in\n", 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			out, errOut, code := loginProcess(t, "claude", script, tt.input)
+			if out != tt.stdout || errOut != tt.stderr || code != tt.code {
+				t.Errorf("agent-login claude = (%q, %q, %d), want (%q, %q, %d)", out, errOut, code, tt.stdout, tt.stderr, tt.code)
+			}
+		})
+	}
+}
+
+func TestCodexLoginStreamsDeviceTimeoutWithGuidance(t *testing.T) {
+	for _, tt := range []struct {
+		name, script, stdout, stderr string
+	}{
+		{"stderr", "echo waiting\necho 'device auth timed out' >&2", "waiting\n", "device auth timed out\n"},
+		{"stdout", "echo 'device auth timed out'\necho retrying >&2", "device auth timed out\n", "retrying\n"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			out, errOut, code := loginProcess(t, "codex", "#!/bin/sh\n"+tt.script+"\nexit 1\n", "")
+			if code != 1 || out != tt.stdout || !strings.HasPrefix(errOut, tt.stderr+"codex login did not finish: ") {
+				t.Errorf("agent-login codex = (%q, %q, %d), want (%q, %q followed by guidance, 1)", out, errOut, code, tt.stdout, tt.stderr)
+			}
+			for _, want := range []string{"https://chatgpt.com/settings/security", "CODEX_HOME=<dir> codex login"} {
+				if !strings.Contains(errOut, want) {
+					t.Errorf("agent-login codex stderr = %q, want it to contain %q", errOut, want)
+				}
+			}
+		})
+	}
+}
+
+// loginProcess runs agent-login with a stand-in CLI and file-backed standard streams.
+func loginProcess(t *testing.T, name, script, input string) (string, string, int) {
+	t.Helper()
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(dir, "in"), input)
+	in := loginStream(t, filepath.Join(dir, "in"))
+	out := loginStream(t, filepath.Join(dir, "out"))
+	errOut := loginStream(t, filepath.Join(dir, "err"))
+	stdin, stdout, stderr := os.Stdin, os.Stdout, os.Stderr
+	os.Stdin, os.Stdout, os.Stderr = in, out, errOut
+	t.Cleanup(func() {
+		os.Stdin, os.Stdout, os.Stderr = stdin, stdout, stderr
+	})
+	staged := func(hint.Invocation) (blueprint.Blueprint, error) {
+		return blueprint.Blueprint{Tools: map[string]string{name: "latest"}}, nil
+	}
+	cmd := newAgentLoginCmd(staged, runLoginCommand, runStatusCommand, &scriptedTerminal{attended: true}, provider.SystemClock())
+	cmd.SilenceErrors = true
+	cmd.SetArgs([]string{name})
+	code := codeFromError(cmd.ExecuteContext(t.Context()))
+	return readFile(t, out.Name()), readFile(t, errOut.Name()), code
+}
+
+// loginStream opens a standard stream for the stand-in CLI.
+func loginStream(t *testing.T, path string) *os.File {
+	t.Helper()
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := f.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	return f
+}
