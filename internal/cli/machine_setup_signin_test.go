@@ -73,7 +73,8 @@ func TestSetupWithNoTerminalListsSignInsAndNamesTheAuthCommandPerMissingAgent(t 
 	}
 }
 
-func TestSetupOffersLoginOnceForAgy165SignedOutOnBoxAndRepo(t *testing.T) {
+func signedOutAgy165OnBoxAndRepo(t *testing.T) string {
+	t.Helper()
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
 	t.Setenv("PATH", dir+":/bin")
@@ -99,12 +100,19 @@ exit 1
 			Repos: []blueprint.Repo{{Name: "project", Tools: map[string]string{"agy": "latest"}}},
 		}, nil
 	}
-	response := agySetupStatus(t, staged, runStatusCommand)
+	return agySetupStatus(t, staged, runStatusCommand)
+}
+
+func TestSetupOnATerminalOffersLoginOnceForAgy165SignedOutOnBoxAndRepo(t *testing.T) {
+	response := signedOutAgy165OnBoxAndRepo(t)
 	stdout, stderr, box, code := runSetupSigningIn(t, true, response)
 	if code != 0 || len(box.logins()) != 1 || strings.Contains(stdout, "smith machine auth dev agy") {
 		t.Errorf("terminal setup = (%q, %q, %v, %d), want one login offer and success", stdout, stderr, box.logins(), code)
 	}
-	checkUnattendedAgySetup(t, response)
+}
+
+func TestUnattendedSetupNamesTheAuthCommandForAgy165SignedOutOnBoxAndRepo(t *testing.T) {
+	checkUnattendedAgySetup(t, signedOutAgy165OnBoxAndRepo(t))
 }
 
 func TestUnattendedSetupNamesTheAuthCommandForRepoOnlyAgy(t *testing.T) {
