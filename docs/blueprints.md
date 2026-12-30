@@ -366,7 +366,7 @@ The agent CLI manages your login credentials on the box. Smith connects Claude a
 
 For Codex, smith runs `codex login --device-auth`. During login, smith streams stdout and stderr to your terminal and keeps a temporary copy of both in memory. If the login fails, smith checks that copy for a timeout. When device auth times out, smith explains how to enable it in your ChatGPT account.
 
-For login and status, smith uses the box's tools when they declare the agent. If only repo tools declare it, smith uses the first such repo in blueprint order.
+For login and status, smith uses the box home's mise environment when box tools declare the agent. If only repo tools declare it, smith uses the first such repo in blueprint order. A repo-specific `ANTHROPIC_API_KEY` there can suppress the Claude login offer. The loop runs each agent in its task worktree, so another repo can use different credentials.
 
 For Google Antigravity, `smith machine auth dev agy` runs `agy login --no-browser` on the box. Open the link in your browser and paste the code directly into agy's prompt. The official CLI handles Google OAuth and stores the login on that box. Sign in separately on each box with your own individual entitlement. [Google Antigravity terms, sections 4 and 6](https://antigravity.google/terms/)
 

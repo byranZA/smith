@@ -10,6 +10,101 @@ import (
 	"github.com/byranZA/smith/internal/provider"
 )
 
+func TestRepoOnlyAgentsReportSignInFromFirstDeclaringRepo(t *testing.T) {
+	box := conflictingAgentEnvironments(t)
+	cmd := newAgentStatusCmd(box, runStatusCommand)
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetArgs(nil)
+	if err := cmd.ExecuteContext(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	const want = `[{"name":"claude","method":"env_key","env_var":"ANTHROPIC_API_KEY"},{"name":"codex","method":"login","no_end":true}]` + "\n"
+	if got := out.String(); got != want {
+		t.Errorf("agent-status for repo-only Claude and Codex = %q, want %q", got, want)
+	}
+}
+
+func TestExplicitLoginUsesEnvironmentOfFirstDeclaringRepo(t *testing.T) {
+	box := conflictingAgentEnvironments(t)
+	for _, name := range []string{"claude", "codex"} {
+		t.Run(name, func(t *testing.T) {
+			cmd := newAgentLoginCmd(box, runLoginCommand, runStatusCommand, &scriptedTerminal{attended: true}, provider.SystemClock())
+			cmd.SetArgs([]string{name})
+			var out, errOut bytes.Buffer
+			cmd.SetOut(&out)
+			cmd.SetErr(&errOut)
+			if err := cmd.ExecuteContext(t.Context()); err != nil {
+				t.Errorf("agent-login %s = %v (%s), want login in project", name, err, errOut.String())
+			}
+		})
+	}
+}
+
+// conflictingAgentEnvironments gives the first repo a Claude key and a signed-in Codex profile.
+func conflictingAgentEnvironments(t *testing.T) stagedLogins {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("PATH", home+":/bin")
+	t.Chdir(home)
+	for _, repo := range []string{"project", "other"} {
+		if err := os.MkdirAll(filepath.Join(home, "code", repo), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const mise = `#!/bin/sh
+test "$1" = --cd && test "$3" = exec && test "$4" = -- || exit 2
+cd "$2" || exit 2
+shift 4
+unset ANTHROPIC_API_KEY
+export CODEX_HOME="$PWD/.codex"
+if test "$PWD" = "$HOME/code/project"; then
+    export ANTHROPIC_API_KEY=project-only
+fi
+exec "$@"
+`
+	const claude = `#!/bin/sh
+case "$*" in
+    "auth login") test "$ANTHROPIC_API_KEY" = project-only; exit $? ;;
+    "auth status") ;;
+    *) exit 2 ;;
+esac
+if test -n "$ANTHROPIC_API_KEY"; then
+    echo '{"authMethod":"api_key"}'
+else
+    echo '{"authMethod":"none"}'
+    exit 1
+fi
+`
+	const codex = `#!/bin/sh
+case "$*" in
+    "login --device-auth") test "$CODEX_HOME" = "$HOME/code/project/.codex"; exit $? ;;
+    "login status") ;;
+    *) exit 2 ;;
+esac
+if test "$CODEX_HOME" = "$HOME/code/project/.codex"; then
+    echo "Logged in using ChatGPT"
+else
+    echo "Not logged in"
+    exit 1
+fi
+`
+	for name, script := range map[string]string{"mise": mise, "claude": claude, "codex": codex} {
+		if err := os.WriteFile(filepath.Join(home, name), []byte(script), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	root := stageBox(t, `tools: {gh: latest}
+repos:
+  - url: https://forge.test/project.git
+    tools: {claude: latest, codex: latest}
+  - url: https://forge.test/other.git
+    tools: {claude: latest, codex: latest}
+`, []byte(`{"access":"public","terminal":"tmux","workspace":"~/code"}`))
+	return stagedAgentLogins(root)
+}
+
 func TestExplicitLoginUsesRepoOnlyAgyForLoginAndStatus(t *testing.T) {
 	box := repoOnlyAgy(t, `#!/bin/sh
 case "$*" in
