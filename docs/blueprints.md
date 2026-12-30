@@ -360,6 +360,8 @@ smith machine auth dev claude
 
 `machine setup` ends by offering the same login for each agent on the box that isn't signed in, and without a terminal it prints the `machine auth` command and still succeeds. The command runs the agent CLI's own login on the box, attached to your terminal, so smith never sees, holds or moves what it produces: claude runs `claude auth login` and you paste back the code from your browser, and codex runs `codex login --device-auth`, which needs device auth enabled in your ChatGPT account.
 
+For Google Antigravity, `smith machine auth dev agy` runs `agy login --no-browser` on the box. Open the link in your browser and paste the code into agy's prompt. Smith reads `agy login --status` and reports a Google OAuth login with no known end date, a signed-out state or an unreadable status. It omits the account identifier from both status formats.
+
 - **Forms:** `smith machine auth <box> <agent>` always runs the login, over an existing one too. `smith machine auth <box>` shows each agent's sign-in and offers to sign in each one that isn't signed in, and runs no login when all are.
 - **Refusals:** an agent the box doesn't carry, and an agent with no login of its own (`pi`), are refused by name; `pi` takes a credential in the box `env`. A login that exits unsuccessfully exits non-zero.
 - **No terminal is a usage error.** `machine auth` hands your terminal to the login, so run it from one.

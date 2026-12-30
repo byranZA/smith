@@ -62,6 +62,21 @@ func TestAgentLoginRunsClaudeLoginThenPrintsItsSignIn(t *testing.T) {
 	}
 }
 
+func TestAgentLoginRenewsAgyLoginBeforeCheckingStatus(t *testing.T) {
+	t.Parallel()
+	tools := map[string]string{"agy": "latest"}
+	stdout, stderr, ran, code := loginBoxWith(t, tools, 0, "Signed in as operator@example.com (Google OAuth).\n", "agy")
+	if code != 0 || stderr != "" {
+		t.Fatalf("agent-login agy exited %d with stderr %q, want 0 and no warnings", code, stderr)
+	}
+	if want := []string{"login agy login --no-browser", "status agy login --status"}; !reflect.DeepEqual(ran, want) {
+		t.Errorf("agent-login agy ran %v, want %v", ran, want)
+	}
+	if want := "agy: signed in · no end date known\n"; stdout != want {
+		t.Errorf("agent-login agy stdout = %q, want %q", stdout, want)
+	}
+}
+
 func TestAgentLoginWarnsWhenAnEnvCredentialTakesPrecedence(t *testing.T) {
 	t.Parallel()
 	stdout, stderr, _, code := loginBox(t, 0, `{"authMethod":"api_key"}`, "claude")
@@ -118,13 +133,14 @@ func TestAgentLoginRefusesAnUnknownAgentListingTheKnownOnes(t *testing.T) {
 
 func TestAgentLoginRefusesAnAgentTheBoxDoesNotCarry(t *testing.T) {
 	t.Parallel()
-	_, stderr, ran, code := loginBoxWith(t, map[string]string{"claude": "latest"}, 0, ``, "codex")
-
-	if code != 1 || len(ran) != 0 {
-		t.Errorf("exit = %d, ran %v, want 1 and nothing run", code, ran)
-	}
-	if want := "this box does not carry codex\n"; stderr != want {
-		t.Errorf("stderr = %q, want %q", stderr, want)
+	for _, name := range []string{"codex", "agy"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			_, stderr, ran, code := loginBoxWith(t, map[string]string{"claude": "latest"}, 0, "", name)
+			if want := "this box does not carry " + name + "\n"; code != 1 || len(ran) != 0 || stderr != want {
+				t.Errorf("agent-login %s = exit %d, ran %v, stderr %q, want 1, no commands and %q", name, code, ran, stderr, want)
+			}
+		})
 	}
 }
 

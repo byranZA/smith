@@ -7,9 +7,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/byranZA/smith/internal/agent"
+	"github.com/byranZA/smith/internal/blueprint"
 	"github.com/byranZA/smith/internal/bootstrap"
 	"github.com/byranZA/smith/internal/config"
 	"github.com/byranZA/smith/internal/connection"
+	"github.com/byranZA/smith/internal/hint"
 	"github.com/byranZA/smith/internal/provider"
 )
 
@@ -141,6 +144,58 @@ func (a agentBoxSSH) Run(ctx context.Context, name string, args []string, in io.
 	}
 	allPhases := `["` + strings.Join(bootstrap.Phases, `","`) + `"]`
 	return probeBoxSSH{probeOutputWithMarker(`{"schema_version":2,"access_mode":"public","completed_phases":`+allPhases+`}`, "allow")}.Run(ctx, name, args, in, stdout, stderr)
+}
+
+func TestMachineStatusReportsOnlyAgySignInState(t *testing.T) {
+	t.Parallel()
+	const account = "operator@example.com"
+	for _, tt := range []struct {
+		name, output string
+		exit         int
+		line, json   string
+	}{
+		{"Google OAuth", "Signed in as " + account + " (Google OAuth).\n", 0,
+			"  agy: signed in · no end date known\n", `{"name":"agy","method":"login"}`},
+		{"signed out", "Error: not signed in; run 'antigravity login' to sign in\n", 1,
+			"  agy: not signed in\n", `{"name":"agy","method":"none"}`},
+		{"unknown method", "Signed in as " + account + " (Vertex AI).", 0,
+			"  agy: sign-in could not be read\n", `{"name":"agy","method":"unreadable"}`},
+		{"contradictory exit", "Signed in as " + account + " (Google OAuth).", 1,
+			"  agy: sign-in could not be read\n", `{"name":"agy","method":"unreadable"}`},
+		{"cannot start", "", -1,
+			"  agy: sign-in could not be read\n", `{"name":"agy","method":"unreadable"}`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			staged := func(hint.Invocation) (blueprint.Blueprint, error) {
+				return blueprint.Blueprint{Tools: map[string]string{"agy": "latest"}}, nil
+			}
+			run := func(_ context.Context, c agent.Command) (string, int) {
+				if c.Name != "agy" || strings.Join(c.Args, " ") != "login --status" {
+					t.Errorf("agent-status ran %+v, want agy login --status", c)
+				}
+				return tt.output, tt.exit
+			}
+			var relay bytes.Buffer
+			cmd := newAgentStatusCmd(staged, run)
+			cmd.SetOut(&relay)
+			cmd.SetArgs(nil)
+			if err := cmd.ExecuteContext(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			exec := agentBoxSSH{agentStatus: relay.String()}
+			for _, args := range [][]string{{"root@203.0.113.10"}, {"root@203.0.113.10", "--json"}} {
+				out, stderr, code := runStatus(t, t.TempDir(), exec, args...)
+				want := tt.line
+				if len(args) == 2 {
+					want = `"agents":[` + tt.json + `]}` + "\n"
+				}
+				if code != 0 || stderr != "" || !strings.Contains(out, want) || strings.Contains(out, account) || strings.Contains(out, "ends soon") {
+					t.Errorf("status %v = (%q, %q, %d), want %q without account or expiry warning", args, out, stderr, code, want)
+				}
+			}
+		})
+	}
 }
 
 func TestMachineStatusJSONCarriesEachAgentsSignIn(t *testing.T) {

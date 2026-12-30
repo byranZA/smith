@@ -11,12 +11,18 @@ import (
 	"github.com/byranZA/smith/internal/provider"
 )
 
-func TestClaudeLoginInheritsTheOperatorsStreams(t *testing.T) {
+func TestLoginInheritsTheOperatorsStreams(t *testing.T) {
 	const script = `#!/bin/sh
-if [ "$2" = status ]; then
-    echo '{"authMethod":"claude.ai"}'
-    exit 0
-fi
+case "$*" in
+    "auth status")
+        echo '{"authMethod":"claude.ai"}'
+        exit 0 ;;
+    "login --status")
+        echo "Signed in as operator@example.com (Google OAuth)."
+        exit 0 ;;
+    "auth login"|"login --no-browser") ;;
+    *) exit 2 ;;
+esac
 test -f /dev/fd/1 && test -f /dev/fd/2 || exit 2
 echo "open browser"
 echo "paste code" >&2
@@ -24,16 +30,18 @@ read -r code
 test "$code" = example
 `
 	for _, tt := range []struct {
-		name, input, stdout, stderr string
-		code                        int
+		name, agent, input, stdout, stderr string
+		code                               int
 	}{
-		{"accepted", "example\n", "open browser\nclaude: signed in · end unknown, update claude\n", "paste code\n", 0},
-		{"rejected", "wrong\n", "open browser\n", "paste code\nclaude login did not finish: claude is still not signed in\n", 1},
+		{"claude accepted", "claude", "example\n", "open browser\nclaude: signed in · end unknown, update claude\n", "paste code\n", 0},
+		{"claude rejected", "claude", "wrong\n", "open browser\n", "paste code\nclaude login did not finish: claude is still not signed in\n", 1},
+		{"agy accepted", "agy", "example\n", "open browser\nagy: signed in · no end date known\n", "paste code\n", 0},
+		{"agy rejected", "agy", "wrong\n", "open browser\n", "paste code\nagy login did not finish: agy is still not signed in\n", 1},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			out, errOut, code := loginProcess(t, "claude", script, tt.input)
+			out, errOut, code := loginProcess(t, tt.agent, script, tt.input)
 			if out != tt.stdout || errOut != tt.stderr || code != tt.code {
-				t.Errorf("agent-login claude = (%q, %q, %d), want (%q, %q, %d)", out, errOut, code, tt.stdout, tt.stderr, tt.code)
+				t.Errorf("agent-login %s = (%q, %q, %d), want (%q, %q, %d)", tt.agent, out, errOut, code, tt.stdout, tt.stderr, tt.code)
 			}
 		})
 	}

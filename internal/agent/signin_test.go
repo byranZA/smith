@@ -131,9 +131,41 @@ func TestCodexParseStatus(t *testing.T) {
 	}
 }
 
+func TestAgyParseStatus(t *testing.T) {
+	t.Parallel()
+	const signedIn = "Signed in as operator@example.com (Google OAuth).\n"
+	const signedOut = "Error: not signed in; run 'antigravity login' to sign in\n"
+	tests := []struct {
+		name   string
+		output string
+		code   int
+		want   agent.SignIn
+	}{
+		{"Google OAuth", signedIn, 0, agent.SignIn{Method: agent.MethodLogin, NoEnd: true}},
+		{"signed out", signedOut, 1, agent.SignIn{Method: agent.MethodNone}},
+		{"unknown method", "Signed in as operator@example.com (Vertex AI).", 0, agent.SignIn{Method: agent.MethodUnreadable}},
+		{"success text with failure", signedIn, 1, agent.SignIn{Method: agent.MethodUnreadable}},
+		{"signed out text with success", signedOut, 0, agent.SignIn{Method: agent.MethodUnreadable}},
+		{"missing executable", "", -1, agent.SignIn{Method: agent.MethodUnreadable}},
+		{"invocation error", "unknown flag: --status", 1, agent.SignIn{Method: agent.MethodUnreadable}},
+		{"conflicting lines", signedIn + signedIn, 0, agent.SignIn{Method: agent.MethodUnreadable}},
+		{"missing account", "Signed in as  (Google OAuth).", 0, agent.SignIn{Method: agent.MethodUnreadable}},
+	}
+	login := loginFor(t, "agy")
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := login.ParseStatus(tt.output, tt.code); got != tt.want {
+				t.Errorf("ParseStatus(%q, %d) = %+v, want %+v", tt.output, tt.code, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestStatusCommandsRunDetached(t *testing.T) {
 	t.Parallel()
 	for _, want := range []agent.Command{
+		{Name: "agy", Args: []string{"login", "--status"}},
 		{Name: "claude", Args: []string{"auth", "status"}},
 		{Name: "codex", Args: []string{"login", "status"}},
 	} {
@@ -150,6 +182,7 @@ func TestStatusCommandsRunDetached(t *testing.T) {
 func TestLoginCommandsRunAttached(t *testing.T) {
 	t.Parallel()
 	for _, want := range []agent.Command{
+		{Name: "agy", Args: []string{"login", "--no-browser"}, Attached: true},
 		{Name: "claude", Args: []string{"auth", "login"}, Attached: true},
 		{Name: "codex", Args: []string{"login", "--device-auth"}, Attached: true, CaptureLoginOutput: true},
 	} {

@@ -247,6 +247,9 @@ func TestAgyMissingStopsBeforeRetryingOrFailingTheTask(t *testing.T) {
 	if err != nil || outcome.Ending() != loop.AgentBroken || !errors.Is(outcome.Broken.Failure, loop.ErrNotStarted) || !slices.Equal(b.events, []string{"start 43", "stop 43"}) {
 		t.Errorf("Run() = %+v, %v, events %q, want agent broken after one launch", outcome, err, b.events)
 	}
+	if got, want := outcome.Report("spec #42", loop.Limits{MaxAttempts: 2}), "if this is a sign-in problem, `smith machine auth <box> agy` fixes it"; !strings.Contains(got, want) {
+		t.Errorf("Report() = %q, want it to contain %q", got, want)
+	}
 }
 
 func TestAgyFailureShowsOnlyTheLast64KiBOfDiagnosticsPerAttempt(t *testing.T) {
