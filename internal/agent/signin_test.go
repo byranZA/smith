@@ -189,11 +189,12 @@ func TestLoginCommandsRunAttached(t *testing.T) {
 	for _, want := range []agent.Command{
 		{Name: "agy", Args: []string{"login", "--no-browser"}, Attached: true},
 		{Name: "claude", Args: []string{"auth", "login"}, Attached: true},
-		{Name: "codex", Args: []string{"login", "--device-auth"}, Attached: true, CaptureLoginOutput: true},
+		{Name: "codex", Args: []string{"login", "--device-auth"}, Attached: true},
 	} {
 		t.Run(want.Name, func(t *testing.T) {
 			t.Parallel()
 			got := loginFor(t, want.Name).LoginCommand()
+			got.LoginFailure = nil
 			if !reflect.DeepEqual(got, want) {
 				t.Errorf("%s LoginCommand() = %+v, want %+v", want.Name, got, want)
 			}
@@ -401,7 +402,11 @@ func TestStatusesReadsEachAgentOnTheBoxInNameOrder(t *testing.T) {
 
 func TestCodexLoginFailureExplainsDeviceCodeSetting(t *testing.T) {
 	t.Parallel()
-	got := loginFor(t, "codex").LoginFailure("waiting...\nError: device auth timed out after 15 minutes\n")
+	diagnose := loginFor(t, "codex").LoginCommand().LoginFailure
+	if diagnose == nil {
+		t.Fatal("codex LoginCommand().LoginFailure = nil, want a device login diagnostic")
+	}
+	got := diagnose("waiting...\nError: device auth timed out after 15 minutes\n")
 	for _, want := range []string{
 		"codex login did not finish: codex is still not signed in.",
 		"https://chatgpt.com/settings/security",
@@ -415,15 +420,20 @@ func TestCodexLoginFailureExplainsDeviceCodeSetting(t *testing.T) {
 
 func TestCodexLoginFailureOtherOutputHasNoDiagnostic(t *testing.T) {
 	t.Parallel()
-	if got := loginFor(t, "codex").LoginFailure("network unreachable"); got != "" {
+	if got := loginFor(t, "codex").LoginCommand().LoginFailure("network unreachable"); got != "" {
 		t.Errorf("LoginFailure() = %q, want empty", got)
 	}
 }
 
-func TestClaudeLoginFailureHasNoDiagnostic(t *testing.T) {
+func TestLoginsWithoutDiagnosticsLeaveOutputOnTheTerminal(t *testing.T) {
 	t.Parallel()
-	if got := loginFor(t, "claude").LoginFailure("device auth timed out"); got != "" {
-		t.Errorf("LoginFailure() = %q, want empty", got)
+	for _, name := range []string{"claude", "agy"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if got := loginFor(t, name).LoginCommand().LoginFailure; got != nil {
+				t.Errorf("%s LoginCommand().LoginFailure = %p, want nil", name, got)
+			}
+		})
 	}
 }
 

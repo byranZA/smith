@@ -32,7 +32,7 @@ func runLoginCommand(ctx context.Context, cmd agent.Command) (string, int) {
 	proc.Stdin = os.Stdin
 	proc.Stdout = os.Stdout
 	proc.Stderr = os.Stderr
-	if cmd.CaptureLoginOutput {
+	if cmd.LoginFailure != nil {
 		proc.Stdout = io.MultiWriter(os.Stdout, &stdout)
 		proc.Stderr = io.MultiWriter(os.Stderr, &stderr)
 	}
@@ -41,7 +41,7 @@ func runLoginCommand(ctx context.Context, cmd agent.Command) (string, int) {
 		return "", 0
 	}
 	var printed string
-	if cmd.CaptureLoginOutput {
+	if cmd.LoginFailure != nil {
 		printed = stdout.String() + "\n" + stderr.String()
 	}
 	var exitErr *exec.ExitError
@@ -74,9 +74,12 @@ func printSignIn(cmd *cobra.Command, name string, assessed agent.Assessment) err
 // signInAgent runs the agent's login, then prints its sign-in. A login that
 // exits unsuccessfully is a usage error saying the agent is still not signed in.
 func signInAgent(cmd *cobra.Command, signer agent.BoxLogin, login loginRunner, status statusRunner, clock provider.Clock) error {
-	if printed, code := login(cmd.Context(), signer.LoginCommand()); code != 0 {
-		if diagnostic := signer.LoginFailure(printed); diagnostic != "" {
-			return reportInvalid(cmd, errors.New(diagnostic))
+	loginCmd := signer.LoginCommand()
+	if printed, code := login(cmd.Context(), loginCmd); code != 0 {
+		if diagnose := loginCmd.LoginFailure; diagnose != nil {
+			if diagnostic := diagnose(printed); diagnostic != "" {
+				return reportInvalid(cmd, errors.New(diagnostic))
+			}
 		}
 		return reportInvalid(cmd, fmt.Errorf("%s login did not finish: %s is still not signed in", signer.Name, signer.Name))
 	}

@@ -10,9 +10,6 @@ func (agy) LoginCommand() Command {
 	return Command{Name: "agy", Args: []string{"login", "--no-browser"}, Attached: true}
 }
 
-// LoginFailure returns no diagnostic for agy's uncaptured login dialogue.
-func (agy) LoginFailure(string) string { return "" }
-
 // StatusCommand asks agy for its sign-in without making a model request.
 func (agy) StatusCommand() Command {
 	return Command{Name: "agy", Args: []string{"login", "--status"}}

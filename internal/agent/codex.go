@@ -47,7 +47,7 @@ func (codex) options(opts Options) []string {
 // LoginCommand runs codex's own login by device code, which needs no browser
 // on the box.
 func (codex) LoginCommand() Command {
-	return Command{Name: "codex", Args: []string{"login", "--device-auth"}, Attached: true, CaptureLoginOutput: true}
+	return Command{Name: "codex", Args: []string{"login", "--device-auth"}, Attached: true, LoginFailure: codexLoginFailure}
 }
 
 // codexDeviceAuthTimeout is what codex prints when no code was ever accepted,
@@ -60,9 +60,9 @@ const codexDeviceAuthOff = `codex login did not finish: codex is still not signe
 Codex does not say when device code sign-in is turned off in your ChatGPT account, and a code that is never accepted ends this way. To enable it, open https://chatgpt.com/settings/security and turn on "Enable device code sign-in for Codex, Excel, PowerPoint, and Word", then run this again.
 Or sign in with an auth.json made for this box alone: run "CODEX_HOME=<dir> codex login" on your machine and place <dir>/auth.json on the box with "mode: once". That makes it an agent credential, not an agent login`
 
-// LoginFailure recognises the device login that timed out and explains the
+// codexLoginFailure recognises the device login that timed out and explains the
 // ChatGPT setting behind it.
-func (codex) LoginFailure(output string) string {
+func codexLoginFailure(output string) string {
 	if strings.Contains(output, codexDeviceAuthTimeout) {
 		return codexDeviceAuthOff
 	}

@@ -50,9 +50,6 @@ type Login interface {
 	// LoginCommand returns the command that runs the CLI's own login attached
 	// to the operator's terminal.
 	LoginCommand() Command
-	// LoginFailure returns a diagnostic for captured login output, or "" when
-	// capture was disabled or the output has no known cause.
-	LoginFailure(output string) string
 	// StatusCommand returns the command that asks the CLI for its sign-in.
 	StatusCommand() Command
 	// ParseStatus reads the status command's stdout and exit code into a sign-in.

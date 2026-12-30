@@ -36,9 +36,6 @@ func (claude) LoginCommand() Command {
 	return Command{Name: "claude", Args: []string{"auth", "login"}, Attached: true}
 }
 
-// LoginFailure has no diagnostic: claude's login failures have no known cause.
-func (claude) LoginFailure(string) string { return "" }
-
 // StatusCommand asks claude for its sign-in, which spends no model request.
 func (claude) StatusCommand() Command {
 	return Command{Name: "claude", Args: []string{"auth", "status"}}
