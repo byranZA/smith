@@ -65,6 +65,23 @@ func readFile(t *testing.T, path string) string {
 	return string(data)
 }
 
+func TestPersonalBlueprintExplainsAgentCredentials(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	scaffold(t, dir)
+	blueprint := readFile(t, filepath.Join(dir, "blueprints", "personal.yaml"))
+	for _, want := range []string{
+		"smith machine auth <box>",
+		"your chosen agent's credentials in the box env",
+		"For Claude, ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN",
+		"takes precedence over login",
+	} {
+		if !strings.Contains(blueprint, want) {
+			t.Errorf("personal.yaml lacks %q", want)
+		}
+	}
+}
+
 func TestTheStarterBlueprintLoadsToBuiltInDefaults(t *testing.T) {
 	dir := t.TempDir()
 	scaffold(t, dir)
