@@ -242,6 +242,23 @@ func (l Loop) ledgerOf(execution tracker.Execution) (ledger review.Ledger, id in
 	return openLedger(execution)
 }
 
+// AllowsBuiltinReview reports whether execution can proceed with the built-in
+// review prompt and the named review agent.
+func AllowsBuiltinReview(name string, execution tracker.Execution) (bool, error) {
+	adapter, err := agent.Lookup(name)
+	if err != nil {
+		return false, fmt.Errorf("choose the review agent: %w", err)
+	}
+	if adapter.SupportsBuiltinReview() {
+		return true, nil
+	}
+	fresh, err := NeedsReviewAgent(execution)
+	if err != nil {
+		return false, fmt.Errorf("check whether the execution needs a review agent: %w", err)
+	}
+	return !fresh, nil
+}
+
 // NeedsReviewAgent reports whether a review enabled for execution would run
 // a fresh review agent: it is reviewable and carries no unfinished ledger
 // whose findings a run files without one.

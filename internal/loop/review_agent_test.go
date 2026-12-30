@@ -21,6 +21,40 @@ func ledgerComments(t *testing.T, done bool) []tracker.Comment {
 	return []tracker.Comment{{ID: 8, Body: body}}
 }
 
+func TestAllowsBuiltinReview(t *testing.T) {
+	t.Parallel()
+	spec := tracker.Execution{Number: 42, Tasks: []tracker.Task{agentTask(43)}}
+	reviewed := spec
+	reviewed.Reviewed = true
+	resuming := spec
+	resuming.Comments = ledgerComments(t, false)
+	finished := spec
+	finished.Comments = ledgerComments(t, true)
+	tests := []struct {
+		name      string
+		agent     string
+		execution tracker.Execution
+		want      bool
+	}{
+		{"pi on an unreviewed spec", "pi", spec, false},
+		{"agy on an unreviewed spec", "agy", spec, true},
+		{"pi on a standalone task", "pi", tracker.Execution{Number: 43, Single: true, Tasks: spec.Tasks}, false},
+		{"pi on a child task run alone", "pi", tracker.Execution{Number: 42, Single: true, Tasks: spec.Tasks}, true},
+		{"pi on an already reviewed spec", "pi", reviewed, true},
+		{"pi resuming an incomplete ledger", "pi", resuming, true},
+		{"pi after removing the reviewed mark", "pi", finished, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := loop.AllowsBuiltinReview(tt.agent, tt.execution)
+			if err != nil || got != tt.want {
+				t.Errorf("AllowsBuiltinReview(%q, %+v) = %v, %v; want %v, nil", tt.agent, tt.execution, got, err, tt.want)
+			}
+		})
+	}
+}
+
 func TestNeedsReviewAgent(t *testing.T) {
 	spec := tracker.Execution{Number: 42, Tasks: []tracker.Task{closed(agentTask(43))}}
 	child := tracker.Execution{Number: 42, Single: true, Tasks: []tracker.Task{closed(agentTask(43))}}

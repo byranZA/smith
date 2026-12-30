@@ -543,8 +543,13 @@ func (w loopWiring) prepare(cmd *cobra.Command, ref tracker.Ref, l *loop.Loop, f
 		return tracker.Execution{}, err
 	}
 	if resolved, ok := presets.Review(); ok && !interactive && !ejected {
-		if err := checkBuiltinReview(resolved.Agent.Value, admitted.execution); err != nil {
+		allowed, err := loop.AllowsBuiltinReview(resolved.Agent.Value, admitted.execution)
+		if err != nil {
 			return admitted.execution, reportInvalid(cmd, err)
+		}
+		if !allowed {
+			return admitted.execution, reportInvalid(cmd, fmt.Errorf("the review would run on %s, which has no subagents, and the built-in review prompt needs them: "+
+				"eject the review prompt with `smith loop prompt review > .smith/review.md` and point it at a subagent tool, or pass --no-review", resolved.Agent.Value))
 		}
 	}
 	if err := checkPresets(cmd, presets, admitted.execution); err != nil {
@@ -694,26 +699,6 @@ func (w loopWiring) admit(cmd *cobra.Command, ref tracker.Ref, settings loop.Set
 		return admission{}, reportInvalid(cmd, err)
 	}
 	return admission{github: github, execution: execution}, nil
-}
-
-// checkBuiltinReview refuses an incompatible agent only when a fresh review can run.
-func checkBuiltinReview(name string, execution tracker.Execution) error {
-	adapter, err := agent.Lookup(name)
-	if err != nil {
-		return fmt.Errorf("choose the review agent: %w", err)
-	}
-	if adapter.SupportsBuiltinReview() {
-		return nil
-	}
-	fresh, err := loop.NeedsReviewAgent(execution)
-	if err != nil {
-		return fmt.Errorf("check whether the execution needs a review agent: %w", err)
-	}
-	if !fresh {
-		return nil
-	}
-	return fmt.Errorf("the review would run on %s, which has no subagents, and the built-in review prompt needs them: "+
-		"eject the review prompt with `smith loop prompt review > .smith/review.md` and point it at a subagent tool, or pass --no-review", name)
 }
 
 // checkPresets refuses, reported on cmd, an execution with an open task whose
