@@ -68,7 +68,7 @@ func TestLookupRefusesAnUnknownAgentByName(t *testing.T) {
 	_, err := Lookup("gemini")
 
 	var unknown *UnknownError
-	if !errors.As(err, &unknown) || err.Error() != `unknown agent "gemini": known agents are claude, codex, pi` {
+	if !errors.As(err, &unknown) || err.Error() != `unknown agent "gemini": known agents are agy, claude, codex, pi` {
 		t.Errorf("Lookup(gemini) error = %v, want an UnknownError naming gemini and the known agents", err)
 	}
 }
@@ -135,6 +135,16 @@ func TestAgentCommandsPreserveOptionsAndTerminalSettings(t *testing.T) {
 		opts        Options
 		want        Command
 	}{
+		{"agy unattended", "agy", false, Options{},
+			Command{Name: "agy", Args: []string{"--no-server", "--dangerously-skip-permissions", "--print", "do #43"}, HoldStderr: true}},
+		{"agy unattended low effort", "agy", false, Options{Model: "example-model", Effort: Low},
+			Command{Name: "agy", Args: []string{"--no-server", "--dangerously-skip-permissions", "--model", "example-model", "--effort", "low", "--print", "do #43"}, HoldStderr: true}},
+		{"agy unattended medium effort", "agy", false, Options{Model: "example-model", Effort: Medium},
+			Command{Name: "agy", Args: []string{"--no-server", "--dangerously-skip-permissions", "--model", "example-model", "--effort", "medium", "--print", "do #43"}, HoldStderr: true}},
+		{"agy unattended high effort", "agy", false, Options{Model: "example-model", Effort: High},
+			Command{Name: "agy", Args: []string{"--no-server", "--dangerously-skip-permissions", "--model", "example-model", "--effort", "high", "--print", "do #43"}, HoldStderr: true}},
+		{"agy interactive", "agy", true, Options{Model: "example-model", Effort: High},
+			Command{Name: "agy", Args: []string{"--no-server", "--model", "example-model", "--effort", "high", "--prompt-interactive", "do #43"}, Attached: true}},
 		{"claude interactive", "claude", true, Options{},
 			Command{Name: "claude", Args: []string{"do #43"}, Attached: true}},
 		{"codex unattended", "codex", false, Options{},
@@ -192,6 +202,7 @@ func TestBuiltinReviewCompatibility(t *testing.T) {
 		name string
 		want bool
 	}{
+		{"agy", true},
 		{"claude", true},
 		{"codex", true},
 		{"pi", false},

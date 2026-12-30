@@ -13,9 +13,10 @@ import (
 	"github.com/byranZA/smith/internal/tracker"
 )
 
-// presetFile defines opus (claude, opus) and codex (codex, gpt-6.1-sol), with the work role on opus.
+// presetFile defines one preset each for agy, claude and codex, with the work role on opus.
 var presetFile = repofile.File{
 	Presets: map[string]repofile.Preset{
+		"agy":   {Agent: "agy", Model: "example-model", Effort: "medium"},
 		"opus":  {Agent: "claude", Model: "opus"},
 		"codex": {Agent: "codex", Model: "gpt-6.1-sol"},
 	},
@@ -52,7 +53,7 @@ func launches(b *board) [][]string {
 
 func TestRunHandsEachTaskToItsOwnPreset(t *testing.T) {
 	t.Parallel()
-	b := &board{tasks: []tracker.Task{agentTask(43), labelled(44, "codex")}}
+	b := &board{tasks: []tracker.Task{agentTask(43), labelled(44, "codex"), labelled(45, "agy")}}
 
 	if _, err := loopWith(t, b, preset.Flags{}).Run(t.Context(), 42); err != nil {
 		t.Fatalf("Run() error = %v", err)
@@ -61,6 +62,7 @@ func TestRunHandsEachTaskToItsOwnPreset(t *testing.T) {
 	want := [][]string{
 		{"claude", "--permission-mode", "auto", "--model", "opus", "--print", "43"},
 		{"codex", "exec", "--yolo", "--model", "gpt-6.1-sol", "44"},
+		{"agy", "--no-server", "--dangerously-skip-permissions", "--model", "example-model", "--effort", "medium", "--print", "45"},
 	}
 	if got := launches(b); !slices.EqualFunc(got, want, slices.Equal) {
 		t.Errorf("Run() launched %q, want %q", got, want)

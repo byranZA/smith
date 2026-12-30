@@ -54,6 +54,7 @@ const Default = "claude"
 
 // adapters is every agent smith knows, by the name configuration uses for it.
 var adapters = map[string]Adapter{
+	"agy":    agy{},
 	"claude": claude{},
 	"codex":  codex{},
 	"pi":     pi{},

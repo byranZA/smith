@@ -181,7 +181,7 @@ func TestLoopRunRefusesInvalidSettingsBeforeAnyAgentRuns(t *testing.T) {
 	}{
 		"unknown key":             {"push: true\n\nmodle: opus\n", nil, []string{"modle", "line 3"}},
 		"flat agent key":          {"push: true\nagent: claude\n", nil, []string{"line 2", "agent is set in a preset now", "roles: {work: opus}"}},
-		"unknown agent":           {"presets:\n  g: {agent: gemini}\n", nil, []string{"line 2", `"gemini"`, "known agents are claude, codex, pi"}},
+		"unknown agent":           {"presets:\n  g: {agent: gemini}\n", nil, []string{"line 2", `"gemini"`, "known agents are agy, claude, codex, pi"}},
 		"malformed name":          {"presets:\n  Fast: {agent: claude}\n", nil, []string{"line 2", `preset name "Fast"`}},
 		"unknown role":            {"presets:\n  opus: {agent: claude}\nroles:\n  audit: opus\n", nil, []string{"line 4", `smith has no role "audit"`, "work, review"}},
 		"undefined review preset": {"roles:\n  review: missing\n", nil, []string{"line 2", `role review names preset "missing"`}},
