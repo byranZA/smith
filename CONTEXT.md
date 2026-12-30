@@ -481,7 +481,7 @@ Where specs and tasks live and where the loop reads their state. v1 knows exactl
 _Avoid_: forge (the hosting service, not its issue model), backlog, board.
 
 **Agent adapter**:
-smith's built-in knowledge of one coding-agent CLI (`claude`, `codex`, `pi`): how to run it unattended or attached to a terminal, and how to pass it a model and an effort. Unlike the provider adapter it is **code, not data**, because there are only a few agent CLIs and what separates them is behaviour, not configuration. Configuration names an adapter and never describes one. An unattended run is always fully autonomous, so there is no permission setting to configure ([ADR-0012](./docs/adr/0012-the-repo-file.md)).
+smith's built-in knowledge of one coding-agent CLI (`claude`, `codex`, `pi` or `agy` for Google Antigravity). It knows how to run the CLI unattended or attached to a terminal, how to pass it a model and an effort, and whether it can run the built-in **review prompt**. Unlike the provider adapter it is **code, not data**, because there are only a few agent CLIs and what separates them is behaviour, not configuration. Configuration names an adapter and never describes one. An unattended run is always fully autonomous, so there is no permission setting to configure ([ADR-0012](./docs/adr/0012-the-repo-file.md)).
 _Avoid_: backend, provider (reserved for the provider adapter), agent plugin.
 
 **Agent login**:
@@ -489,11 +489,11 @@ An agent CLI's own interactive sign-in to the operator's subscription, run on th
 _Avoid_: agent auth (the verb's name, not the thing), subscription token, OAuth copy.
 
 **Agent credential**:
-An API key, a token or a login file the operator makes off the box and supplies by reference, in the box's `env` or as a placement: `ANTHROPIC_API_KEY`, a self-made `claude setup-token` token, or a codex `auth.json` made for this box alone. It is a **provisioned secret** like any other: smith places it and learns only, from the CLI, that the agent is using it. It is the alternative to an agent login, and an API key is what both agent vendors recommend for automation.
+An API key, a token or a login file the operator makes off the box and supplies by reference, in the box's `env` or as a placement: `ANTHROPIC_API_KEY`, a self-made `claude setup-token` token, or a codex `auth.json` made for this box alone. It is a **provisioned secret** like any other: smith places it and learns only, from the CLI, that the agent is using it. It is the alternative to an agent login, and Anthropic and OpenAI recommend API keys for automation.
 _Avoid_: agent login (the on-box sign-in), API auth.
 
 **Effort**:
-smith's own small scale for how hard an agent should think, which each agent adapter translates into its CLI's flag. An adapter whose CLI could not express effort would refuse it by name; the three built-in adapters all can. A **model**, by contrast, is passed to the agent verbatim, because model names change faster than smith releases.
+smith's own small scale for how hard an agent should think, which each agent adapter translates into its CLI's flag. An adapter whose CLI could not express effort would refuse it by name; all built-in adapters can. A **model**, by contrast, is passed to the agent verbatim, because model names change faster than smith releases.
 _Avoid_: thinking level, reasoning effort (each agent's own name for it).
 
 **Preset**:
