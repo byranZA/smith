@@ -47,7 +47,8 @@ func agyLoop(t *testing.T, script string) (loop.Loop, *board) {
 
 func TestAgyInteractivePassesTheTaskPresetAndKeepsTerminalControl(t *testing.T) {
 	installAgy(t, `
-printf '%s\n' "$PWD" "$#" "$@"
+printf '%s\n' "$PWD" "$#"
+printf '<%s>\n' "$@"
 echo 'Approve?' >&2
 read -r answer || exit 1
 echo "$answer"
@@ -62,14 +63,26 @@ echo "$answer"
 
 	outcome, err := l.RunInteractive(t.Context(), 42)
 
-	note, readErr := os.ReadFile("interactive.md")
-	if readErr != nil {
-		t.Fatal(readErr)
+	if err != nil || !outcome.Handed || stderr.String() != "Approve?\n" {
+		t.Fatalf("RunInteractive(42) = %+v, %v, stderr %q, want task handed off with stderr %q", outcome, err, stderr.String(), "Approve?\n")
 	}
-	want := dir + "\n7\n--no-server\n--model\nexample-model\n--effort\nmedium\n--prompt-interactive\n" +
-		"Work on #43 — task\nKeep 'quotes' and $HOME\n\n" + strings.ReplaceAll(string(note), "{{TASK_NUMBER}}", "43") + "\nyes\n"
-	if err != nil || !outcome.Handed || stdout.String() != want || stderr.String() != "Approve?\n" {
-		t.Errorf("RunInteractive() = %+v, %v, stdout %q, stderr %q, want stdout %q and stderr %q", outcome, err, stdout.String(), stderr.String(), want, "Approve?\n")
+	got := stdout.String()
+	want := dir + "\n7\n<--no-server>\n<--model>\n<example-model>\n<--effort>\n<medium>\n<--prompt-interactive>\n" +
+		"<Work on #43 — task\nKeep 'quotes' and $HOME\n\n## Interactive run\n"
+	if !strings.HasPrefix(got, want) {
+		t.Errorf("RunInteractive(42) stdout = %q, want prefix %q", got, want)
+	}
+	for _, instruction := range []string{
+		"Before you start changing code, say briefly how you plan to do the task and check the plan with them.",
+		"Before you commit and close #43, show them what you did and the result of the checks, and ask whether to go ahead.",
+		"Before you close #43, show them your attempt report as well",
+	} {
+		if !strings.Contains(got, instruction) {
+			t.Errorf("RunInteractive(42) stdout = %q, want instruction %q", got, instruction)
+		}
+	}
+	if !strings.HasSuffix(got, ">\nyes\n") {
+		t.Errorf("RunInteractive(42) stdout = %q, want suffix %q", got, ">\nyes\n")
 	}
 }
 
