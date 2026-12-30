@@ -328,6 +328,7 @@ func TestAgentLoginOffersAgyOnceOnlyForRecognisedSignOut(t *testing.T) {
 		prompts      []string
 	}{
 		{"declined", signedOut, 1, "agy: not signed in\nsign agy in later: smith machine auth dev agy\n", []string{"Sign agy in now? [y/N] "}},
+		{"declined 1.6.5", "Error: not signed in; run 'agy login' to sign in\n", 1, "agy: not signed in\nsign agy in later: smith machine auth dev agy\n", []string{"Sign agy in now? [y/N] "}},
 		{"signed in", "Signed in as operator@example.com (Google OAuth).", 0, "agy: signed in · no end date known\n", nil},
 		{"unfamiliar", "Signed in as operator@example.com (Vertex AI).", 0, "agy: sign-in could not be read\n", nil},
 		{"contradictory", signedOut, 0, "agy: sign-in could not be read\n", nil},

@@ -135,6 +135,7 @@ func TestAgyParseStatus(t *testing.T) {
 	t.Parallel()
 	const signedIn = "Signed in as operator@example.com (Google OAuth).\n"
 	const signedOut = "Error: not signed in; run 'antigravity login' to sign in\n"
+	const agySignedOut = "Error: not signed in; run 'agy login' to sign in"
 	tests := []struct {
 		name   string
 		output string
@@ -142,7 +143,11 @@ func TestAgyParseStatus(t *testing.T) {
 		want   agent.SignIn
 	}{
 		{"Google OAuth", signedIn, 0, agent.SignIn{Method: agent.MethodLogin, NoEnd: true}},
-		{"signed out", signedOut, 1, agent.SignIn{Method: agent.MethodNone}},
+		{"signed out 1.6.1", "  " + signedOut, 1, agent.SignIn{Method: agent.MethodNone}},
+		{"signed out 1.6.5", "\t" + agySignedOut + "\r\n", 1, agent.SignIn{Method: agent.MethodNone}},
+		{"signed out 1.6.5 with success", agySignedOut, 0, agent.SignIn{Method: agent.MethodUnreadable}},
+		{"signed out 1.6.5 with other failure", agySignedOut, 2, agent.SignIn{Method: agent.MethodUnreadable}},
+		{"signed out with extra text", agySignedOut + "\nwarning", 1, agent.SignIn{Method: agent.MethodUnreadable}},
 		{"unknown method", "Signed in as operator@example.com (Vertex AI).", 0, agent.SignIn{Method: agent.MethodUnreadable}},
 		{"success text with failure", signedIn, 1, agent.SignIn{Method: agent.MethodUnreadable}},
 		{"signed out text with success", signedOut, 0, agent.SignIn{Method: agent.MethodUnreadable}},

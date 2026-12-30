@@ -156,7 +156,9 @@ func TestMachineStatusReportsOnlyAgySignInState(t *testing.T) {
 	}{
 		{"Google OAuth", "Signed in as " + account + " (Google OAuth).\n", 0,
 			"  agy: signed in · no end date known\n", `{"name":"agy","method":"login"}`},
-		{"signed out", "Error: not signed in; run 'antigravity login' to sign in\n", 1,
+		{"signed out 1.6.1", "Error: not signed in; run 'antigravity login' to sign in\n", 1,
+			"  agy: not signed in\n", `{"name":"agy","method":"none"}`},
+		{"signed out 1.6.5", "Error: not signed in; run 'agy login' to sign in\n", 1,
 			"  agy: not signed in\n", `{"name":"agy","method":"none"}`},
 		{"unknown method", "Signed in as " + account + " (Vertex AI).", 0,
 			"  agy: sign-in could not be read\n", `{"name":"agy","method":"unreadable"}`},

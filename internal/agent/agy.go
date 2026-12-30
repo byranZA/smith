@@ -22,7 +22,8 @@ func (agy) StatusCommand() Command {
 // A Google login reports neither the account nor an end date.
 func (agy) ParseStatus(output string, exitCode int) SignIn {
 	line := strings.TrimSpace(output)
-	if exitCode == 1 && line == "Error: not signed in; run 'antigravity login' to sign in" {
+	if exitCode == 1 && (line == "Error: not signed in; run 'agy login' to sign in" ||
+		line == "Error: not signed in; run 'antigravity login' to sign in") {
 		return SignIn{Method: MethodNone}
 	}
 	account, signedIn := strings.CutPrefix(line, "Signed in as ")

@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -73,6 +75,32 @@ func TestSetupWithNoTerminalListsSignInsAndNamesTheAuthCommandPerMissingAgent(t 
 	}
 }
 
+func TestSetupOffersLoginOnceForAgy165SignedOutOnBoxAndRepo(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("PATH", dir)
+	const script = `#!/bin/sh
+test "$*" = "login --status" || exit 2
+echo "Error: not signed in; run 'agy login' to sign in" >&2
+exit 1
+`
+	if err := os.WriteFile(filepath.Join(dir, "agy"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	staged := func(hint.Invocation) (blueprint.Blueprint, error) {
+		return blueprint.Blueprint{
+			Tools: map[string]string{"agy": "latest"},
+			Repos: []blueprint.Repo{{Tools: map[string]string{"agy": "latest"}}},
+		}, nil
+	}
+	response := agySetupStatus(t, staged, runStatusCommand)
+	stdout, stderr, box, code := runSetupSigningIn(t, true, response)
+	if code != 0 || len(box.logins()) != 1 || strings.Contains(stdout, "smith machine auth dev agy") {
+		t.Errorf("terminal setup = (%q, %q, %v, %d), want one login offer and success", stdout, stderr, box.logins(), code)
+	}
+	checkUnattendedAgySetup(t, response)
+}
+
 func TestUnattendedSetupNamesTheAuthCommandForRepoOnlyAgy(t *testing.T) {
 	staged := func(hint.Invocation) (blueprint.Blueprint, error) {
 		return blueprint.Blueprint{Repos: []blueprint.Repo{{Tools: map[string]string{"agy": "latest"}}}}, nil
@@ -80,6 +108,11 @@ func TestUnattendedSetupNamesTheAuthCommandForRepoOnlyAgy(t *testing.T) {
 	status := func(context.Context, agent.Command) (string, int) {
 		return "Error: not signed in; run 'antigravity login' to sign in", 1
 	}
+	checkUnattendedAgySetup(t, agySetupStatus(t, staged, status))
+}
+
+func agySetupStatus(t *testing.T, staged stagedResolver, status statusRunner) string {
+	t.Helper()
 	var response bytes.Buffer
 	cmd := newAgentStatusCmd(staged, status)
 	cmd.SetOut(&response)
@@ -88,7 +121,12 @@ func TestUnattendedSetupNamesTheAuthCommandForRepoOnlyAgy(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	stdout, stderr, box, code := runSetupSigningIn(t, false, response.String())
+	return response.String()
+}
+
+func checkUnattendedAgySetup(t *testing.T, response string) {
+	t.Helper()
+	stdout, stderr, box, code := runSetupSigningIn(t, false, response)
 	if code != 0 || len(box.logins()) != 0 {
 		t.Fatalf("setup exit = %d, logins = %v, stderr = %q, want success without login", code, box.logins(), stderr)
 	}
