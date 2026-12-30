@@ -360,7 +360,11 @@ The agent needs a way to sign in on the box. For a subscription that way is a lo
 smith machine auth dev claude
 ```
 
-`machine setup` checks the agents declared in box and repo tools, counting each agent once. It offers login only for a recognised signed-out status. Decline the offer or run without a terminal and smith prints the command for later, such as `smith machine auth dev agy`. A missing login never fails setup. The command runs the agent CLI's own login on the box, attached to your terminal, so smith never sees, holds or moves what it produces: claude runs `claude auth login` and you paste back the code from your browser, and codex runs `codex login --device-auth`, which needs device auth enabled in your ChatGPT account.
+`machine setup` checks the agents declared in box and repo tools, counting each agent once. It offers login only for a recognised signed-out status. Decline the offer or run without a terminal and smith prints the command for later, such as `smith machine auth dev agy`. A missing login never fails setup.
+
+The agent CLI manages your login credentials on the box. Smith connects Claude and agy directly to your terminal for login. With `claude auth login`, paste back the code from your browser.
+
+For Codex, smith runs `codex login --device-auth`. During login, smith streams stdout and stderr to your terminal and keeps a temporary copy of both in memory. If the login fails, smith checks that copy for a timeout. When device auth times out, smith explains how to enable it in your ChatGPT account.
 
 For login and status, smith uses the box's tools when they declare the agent. If only repo tools declare it, smith uses the first such repo in blueprint order.
 
