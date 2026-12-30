@@ -146,6 +146,23 @@ func (a agentBoxSSH) Run(ctx context.Context, name string, args []string, in io.
 	return probeBoxSSH{probeOutputWithMarker(`{"schema_version":2,"access_mode":"public","completed_phases":`+allPhases+`}`, "allow")}.Run(ctx, name, args, in, stdout, stderr)
 }
 
+func TestMachineStatusReportsSignedOutAgyFromTheStagedWorkspace(t *testing.T) {
+	box := repoOnlyAgy(t, signedOutAgy)
+	exec := agentBoxSSH{agentStatus: agySetupStatus(t, box, runStatusCommand)}
+	for _, tt := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"root@203.0.113.10"}, "  agy: not signed in\n"},
+		{[]string{"root@203.0.113.10", "--json"}, `"agents":[{"name":"agy","method":"none"}]`},
+	} {
+		out, stderr, code := runStatus(t, t.TempDir(), exec, tt.args...)
+		if code != 0 || stderr != "" || !strings.Contains(out, tt.want) {
+			t.Errorf("status %v = (%q, %q, %d), want %q and success", tt.args, out, stderr, code, tt.want)
+		}
+	}
+}
+
 func TestMachineStatusReportsOnlyAgySignInState(t *testing.T) {
 	t.Parallel()
 	const account = "operator@example.com"

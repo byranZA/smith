@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"time"
 
@@ -164,8 +165,8 @@ func (e *NotOnBoxError) Error() string {
 }
 
 // LoginFor returns the named agent's login when it can sign in and the
-// blueprint puts it on the box. The error is an UnknownError, a NoLoginError
-// or a NotOnBoxError.
+// blueprint puts it on the box. A repo-only agent uses the first declaring
+// repo under the resolved workspace.
 func LoginFor(b blueprint.Blueprint, name string) (Login, error) {
 	adapter, err := Lookup(name)
 	if err != nil {
@@ -175,10 +176,35 @@ func LoginFor(b blueprint.Blueprint, name string) (Login, error) {
 	if !ok {
 		return nil, &NoLoginError{Name: name}
 	}
-	if !slices.Contains(OnBox(b), name) {
-		return nil, &NotOnBoxError{Name: name}
+	if _, ok := b.Tools[name]; ok {
+		return signer, nil
 	}
-	return signer, nil
+	for _, repo := range b.Repos {
+		if _, ok := repo.Tools[name]; ok {
+			return repoLogin{Login: signer, dir: filepath.Join(b.Workspace, repo.Name)}, nil
+		}
+	}
+	return nil, &NotOnBoxError{Name: name}
+}
+
+// repoLogin runs both commands in the first declaring repo's toolchain.
+type repoLogin struct {
+	Login
+	dir string
+}
+
+// LoginCommand starts the login with the repo's tools.
+func (r repoLogin) LoginCommand() Command {
+	cmd := r.Login.LoginCommand()
+	cmd.Dir = r.dir
+	return cmd
+}
+
+// StatusCommand reads sign-in state with the repo's tools.
+func (r repoLogin) StatusCommand() Command {
+	cmd := r.Login.StatusCommand()
+	cmd.Dir = r.dir
+	return cmd
 }
 
 // Statuses reads the sign-in of each agent the blueprint puts on the box,

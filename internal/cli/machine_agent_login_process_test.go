@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,6 +11,40 @@ import (
 	"github.com/byranZA/smith/internal/hint"
 	"github.com/byranZA/smith/internal/provider"
 )
+
+func TestExplicitLoginUsesRepoOnlyAgyForLoginAndStatus(t *testing.T) {
+	box := repoOnlyAgy(t, `#!/bin/sh
+case "$*" in
+    "login --no-browser") exit 0 ;;
+    "login --status") echo "Signed in as operator@example.com (Google OAuth)." ;;
+    *) exit 2 ;;
+esac
+`)
+	cmd := newAgentLoginCmd(box, runLoginCommand, runStatusCommand, &scriptedTerminal{attended: true}, provider.SystemClock())
+	var out, errOut bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetErr(&errOut)
+	cmd.SetArgs([]string{"agy"})
+	err := cmd.ExecuteContext(t.Context())
+	if want := "agy: signed in · no end date known\n"; err != nil || out.String() != want || errOut.Len() != 0 {
+		t.Errorf("agent-login agy = (%q, %q, %v), want (%q, empty stderr, success)", out.String(), errOut.String(), err, want)
+	}
+}
+
+func TestAgentLoginOffersRepoOnlyAgyOnce(t *testing.T) {
+	box := repoOnlyAgy(t, signedOutAgy)
+	term := &answersTerminal{attended: true, answers: []string{"n"}}
+	cmd := newAgentLoginCmd(box, runLoginCommand, runStatusCommand, term, provider.SystemClock())
+	cmd.SetArgs(nil)
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	if err := cmd.ExecuteContext(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if want := "Sign agy in now? [y/N] "; len(term.prompts) != 1 || term.prompts[0] != want {
+		t.Errorf("agent-login prompts = %q, want %q once", term.prompts, want)
+	}
+}
 
 func TestLoginInheritsTheOperatorsStreams(t *testing.T) {
 	const script = `#!/bin/sh

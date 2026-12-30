@@ -2,7 +2,6 @@ package cli
 
 import (
 	"bytes"
-	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -10,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/byranZA/smith/internal/agent"
 	"github.com/byranZA/smith/internal/blueprint"
 	"github.com/byranZA/smith/internal/config"
 	"github.com/byranZA/smith/internal/hint"
@@ -78,7 +76,15 @@ func TestSetupWithNoTerminalListsSignInsAndNamesTheAuthCommandPerMissingAgent(t 
 func TestSetupOffersLoginOnceForAgy165SignedOutOnBoxAndRepo(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
-	t.Setenv("PATH", dir)
+	t.Setenv("PATH", dir+":/bin")
+	const mise = `#!/bin/sh
+test "$1" = --cd && test "$2" = "$HOME" || exit 2
+shift 4
+exec "$@"
+`
+	if err := os.WriteFile(filepath.Join(dir, "mise"), []byte(mise), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	const script = `#!/bin/sh
 test "$*" = "login --status" || exit 2
 echo "Error: not signed in; run 'agy login' to sign in" >&2
@@ -90,7 +96,7 @@ exit 1
 	staged := func(hint.Invocation) (blueprint.Blueprint, error) {
 		return blueprint.Blueprint{
 			Tools: map[string]string{"agy": "latest"},
-			Repos: []blueprint.Repo{{Tools: map[string]string{"agy": "latest"}}},
+			Repos: []blueprint.Repo{{Name: "project", Tools: map[string]string{"agy": "latest"}}},
 		}, nil
 	}
 	response := agySetupStatus(t, staged, runStatusCommand)
@@ -102,13 +108,58 @@ exit 1
 }
 
 func TestUnattendedSetupNamesTheAuthCommandForRepoOnlyAgy(t *testing.T) {
-	staged := func(hint.Invocation) (blueprint.Blueprint, error) {
-		return blueprint.Blueprint{Repos: []blueprint.Repo{{Tools: map[string]string{"agy": "latest"}}}}, nil
+	box := repoOnlyAgy(t, signedOutAgy)
+	checkUnattendedAgySetup(t, agySetupStatus(t, box, runStatusCommand))
+}
+
+func TestMissingRepoOnlyAgyReportsUnreadable(t *testing.T) {
+	box := repoOnlyAgy(t, signedOutAgy)
+	if err := os.Remove(filepath.Join("code", "project", "agy")); err != nil {
+		t.Fatal(err)
 	}
-	status := func(context.Context, agent.Command) (string, int) {
-		return "Error: not signed in; run 'antigravity login' to sign in", 1
+	got := agySetupStatus(t, box, runStatusCommand)
+	if want := `[{"name":"agy","method":"unreadable"}]` + "\n"; got != want {
+		t.Errorf("agent-status for missing agy = %q, want %q", got, want)
 	}
-	checkUnattendedAgySetup(t, agySetupStatus(t, staged, status))
+}
+
+const signedOutAgy = `#!/bin/sh
+test "$*" = "login --status" || exit 2
+echo "Error: not signed in; run 'antigravity login' to sign in" >&2
+exit 1
+`
+
+// repoOnlyAgy exposes the stand-in CLI only through the declaring repo's mise environment.
+func repoOnlyAgy(t *testing.T, script string) stagedResolver {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("PATH", home+":/bin")
+	t.Chdir(home)
+	repo := filepath.Join(home, "code", "project")
+	if err := os.MkdirAll(repo, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	const mise = `#!/bin/sh
+test "$1" = --cd && test "$3" = exec && test "$4" = -- || exit 2
+cd "$2" || exit 2
+shift 4
+PATH="$PWD:$PATH"
+exec "$@"
+`
+	if err := os.WriteFile(filepath.Join(home, "mise"), []byte(mise), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "agy"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	root := stageBox(t, `tools: {gh: latest}
+repos:
+  - url: https://forge.test/other.git
+  - url: https://forge.test/project.git
+    tools: {agy: 1.6.1}
+`, []byte(`{"access":"public","terminal":"tmux","workspace":"~/code"}`))
+	return stagedAgentBlueprint(root)
 }
 
 func agySetupStatus(t *testing.T, staged stagedResolver, status statusRunner) string {

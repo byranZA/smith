@@ -362,6 +362,8 @@ smith machine auth dev claude
 
 `machine setup` checks the agents declared in box and repo tools, counting each agent once. It offers login only for a recognised signed-out status. Decline the offer or run without a terminal and smith prints the command for later, such as `smith machine auth dev agy`. A missing login never fails setup. The command runs the agent CLI's own login on the box, attached to your terminal, so smith never sees, holds or moves what it produces: claude runs `claude auth login` and you paste back the code from your browser, and codex runs `codex login --device-auth`, which needs device auth enabled in your ChatGPT account.
 
+For login and status, smith uses the box's tools when they declare the agent. If only repo tools declare it, smith uses the first such repo in blueprint order.
+
 For Google Antigravity, `smith machine auth dev agy` runs `agy login --no-browser` on the box. Open the link in your browser and paste the code directly into agy's prompt. The official CLI handles Google OAuth and stores the login on that box. Sign in separately on each box with your own individual entitlement. [Google Antigravity terms, sections 4 and 6](https://antigravity.google/terms/)
 
 Smith reads `agy login --status` without making a model request. A recognised Google OAuth login with exit 0 appears as `agy: signed in · no end date known` with no expiry warning. A recognised signed-out message with exit 1 appears as `agy: not signed in`. Unknown methods, contradictory exits and unavailable status commands give `agy: sign-in could not be read`. Both human and JSON status omit the account identifier.

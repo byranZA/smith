@@ -14,6 +14,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/byranZA/smith/internal/agent"
+	"github.com/byranZA/smith/internal/blueprint"
 	"github.com/byranZA/smith/internal/provider"
 )
 
@@ -87,13 +88,14 @@ func signInAgent(cmd *cobra.Command, name string, signer agent.Login, login logi
 // offerSignIns shows each agent's sign-in and offers, in turn, a login for
 // each one that is not signed in. A declined offer or a failed login names the
 // `machine auth` command for later and moves on to the next agent.
-func offerSignIns(cmd *cobra.Command, names []string, login loginRunner, status statusRunner, term terminal, clock provider.Clock) error {
+func offerSignIns(cmd *cobra.Command, b blueprint.Blueprint, login loginRunner, status statusRunner, term terminal, clock provider.Clock) error {
 	box := invocation(cmd, "", nil).Box
+	names := agent.OnBox(b)
 	missing := map[string]agent.Login{}
 	for _, name := range names {
-		signer, err := loginAdapter(name)
+		signer, err := agent.LoginFor(b, name)
 		if err != nil {
-			return err
+			return fmt.Errorf("agent %s: %w", name, err)
 		}
 		in, assessed := signInFor(cmd.Context(), signer, name, status, clock.Now())
 		if err := printSignIn(cmd, name, assessed); err != nil {
@@ -142,19 +144,6 @@ func printLater(cmd *cobra.Command, box, name string) error {
 	return nil
 }
 
-// loginAdapter returns the named agent's adapter as one that can sign in.
-func loginAdapter(name string) (agent.Login, error) {
-	adapter, err := agent.Lookup(name)
-	if err != nil {
-		return nil, fmt.Errorf("agent %s: %w", name, err)
-	}
-	signer, ok := adapter.(agent.Login)
-	if !ok {
-		return nil, fmt.Errorf("%s has no agent login; give it a credential in the box env", name)
-	}
-	return signer, nil
-}
-
 // newAgentLoginCmd builds the hidden `smith machine agent-login [agent]`, the
 // on-box half of `machine auth`. With an agent it runs that agent's login on
 // the terminal it was handed, then prints the sign-in line. With none it offers
@@ -175,7 +164,7 @@ func newAgentLoginCmd(staged stagedResolver, login loginRunner, status statusRun
 				if err != nil {
 					return err
 				}
-				return offerSignIns(cmd, agent.OnBox(b), login, status, term, clock)
+				return offerSignIns(cmd, b, login, status, term, clock)
 			}
 			name := args[0]
 			b, err := staged(invocation(cmd, "machine agent-login", args))
