@@ -2,10 +2,8 @@ package agent
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/byranZA/smith/internal/blueprint"
@@ -59,102 +57,6 @@ type Login interface {
 	StatusCommand() Command
 	// ParseStatus reads the status command's stdout and exit code into a sign-in.
 	ParseStatus(stdout string, exitCode int) SignIn
-}
-
-// LoginCommand runs claude's own login, where the operator pastes back a code.
-func (claude) LoginCommand() Command {
-	return Command{Name: "claude", Args: []string{"auth", "login"}, Attached: true}
-}
-
-// LoginFailure has no diagnostic: claude's login failures have no known cause.
-func (claude) LoginFailure(string) string { return "" }
-
-// StatusCommand asks claude for its sign-in, which spends no model request.
-func (claude) StatusCommand() Command {
-	return Command{Name: "claude", Args: []string{"auth", "status"}}
-}
-
-// ParseStatus reads `claude auth status`: its JSON authMethod and, from
-// claude v2.1.318, loginExpiresAt. It exits 0 signed in and 1 not; any other
-// exit or output it cannot read is unreadable.
-func (claude) ParseStatus(stdout string, exitCode int) SignIn {
-	unreadable := SignIn{Method: MethodUnreadable}
-	if exitCode != 0 && exitCode != 1 {
-		return unreadable
-	}
-	var doc struct {
-		AuthMethod     string `json:"authMethod"`
-		LoginExpiresAt string `json:"loginExpiresAt"`
-	}
-	if err := json.Unmarshal([]byte(stdout), &doc); err != nil {
-		return unreadable
-	}
-	switch doc.AuthMethod {
-	case "claude.ai":
-		in := SignIn{Method: MethodLogin}
-		if doc.LoginExpiresAt == "" {
-			return in
-		}
-		end, err := time.Parse(time.RFC3339, doc.LoginExpiresAt)
-		if err != nil {
-			return unreadable
-		}
-		in.EarliestEnd, in.LatestEnd = end, end
-		return in
-	case "oauth_token":
-		return SignIn{Method: MethodEnvToken, EnvVar: "CLAUDE_CODE_OAUTH_TOKEN"}
-	case "api_key":
-		return SignIn{Method: MethodEnvKey, EnvVar: "ANTHROPIC_API_KEY"}
-	case "none":
-		return SignIn{Method: MethodNone}
-	default:
-		return unreadable
-	}
-}
-
-// LoginCommand runs codex's own login by device code, which needs no browser
-// on the box.
-func (codex) LoginCommand() Command {
-	return Command{Name: "codex", Args: []string{"login", "--device-auth"}, Attached: true}
-}
-
-// codexDeviceAuthTimeout is what codex prints when no code was ever accepted,
-// which is all it shows when device code sign-in is off in ChatGPT.
-const codexDeviceAuthTimeout = "device auth timed out"
-
-// codexDeviceAuthOff is the diagnostic for a codex device login that timed
-// out: how to enable the setting, and the box-only auth.json fallback.
-const codexDeviceAuthOff = `codex login did not finish: codex is still not signed in.
-Codex does not say when device code sign-in is turned off in your ChatGPT account, and a code that is never accepted ends this way. To enable it, open https://chatgpt.com/settings/security and turn on "Enable device code sign-in for Codex, Excel, PowerPoint, and Word", then run this again.
-Or sign in with an auth.json made for this box alone: run "CODEX_HOME=<dir> codex login" on your machine and place <dir>/auth.json on the box with "mode: once". That makes it an agent credential, not an agent login`
-
-// LoginFailure recognises the device login that timed out and explains the
-// ChatGPT setting behind it.
-func (codex) LoginFailure(output string) string {
-	if strings.Contains(output, codexDeviceAuthTimeout) {
-		return codexDeviceAuthOff
-	}
-	return ""
-}
-
-// StatusCommand asks codex for its sign-in.
-func (codex) StatusCommand() Command {
-	return Command{Name: "codex", Args: []string{"login", "status"}}
-}
-
-// ParseStatus reads `codex login status`, whose text names the sign-in and
-// whose exit is 0 signed in and 1 not. It reports no end date.
-func (codex) ParseStatus(output string, exitCode int) SignIn {
-	switch {
-	case exitCode == 0 && strings.HasPrefix(output, "Logged in using ChatGPT"):
-		return SignIn{Method: MethodLogin, NoEnd: true}
-	case exitCode == 0 && strings.HasPrefix(output, "API key configured"):
-		return SignIn{Method: MethodStoredKey, NoEnd: true}
-	case exitCode == 1 && strings.HasPrefix(output, "Not logged in"):
-		return SignIn{Method: MethodNone}
-	default:
-		return SignIn{Method: MethodUnreadable}
-	}
 }
 
 // expiryWarning is how close a login's latest end warns.

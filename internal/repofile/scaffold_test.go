@@ -153,6 +153,20 @@ func TestTheUneditedStarterRunsTheWorkRoleOnClaudeAlone(t *testing.T) {
 	}
 }
 
+func TestPiStarterExplainsHowToEnableReview(t *testing.T) {
+	t.Parallel()
+	repo := locate(t, t.TempDir())
+	scaffold(t, repo, repofile.Preset{Agent: "pi"})
+	data, err := os.ReadFile(repo.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = "Pi needs a custom review prompt in .smith/review.md"
+	if !strings.Contains(string(data), want) {
+		t.Errorf("Scaffold(pi) = %q, want guidance containing %q", data, want)
+	}
+}
+
 func TestStarterExamplesLoadForTheSelectedAgent(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

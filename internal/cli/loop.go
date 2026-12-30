@@ -227,11 +227,6 @@ func (w loopWiring) prompt(ctx context.Context) (loop.Prompt, error) {
 	return promptIn(repo)
 }
 
-// errPiReview is the refusal of a review on pi with no ejected review prompt:
-// pi has no subagents, which the built-in review prompt relies on.
-var errPiReview = errors.New("the review would run on pi, which has no subagents, and the built-in review prompt needs them: " +
-	"eject the review prompt with `smith loop prompt review > .smith/review.md` and point it at a subagent tool, or pass --no-review")
-
 // reviewPrompt loads the review prompt for the repo smith is run from, and
 // reports whether the repo ejected one: its copy when it has one, otherwise
 // the built-in.
@@ -547,13 +542,9 @@ func (w loopWiring) prepare(cmd *cobra.Command, ref tracker.Ref, l *loop.Loop, f
 	if err != nil {
 		return tracker.Execution{}, err
 	}
-	if resolved, ok := presets.Review(); ok && !interactive && !ejected && resolved.Agent.Value == "pi" {
-		fresh, err := loop.NeedsReviewAgent(admitted.execution)
-		if err != nil {
+	if resolved, ok := presets.Review(); ok && !interactive && !ejected {
+		if err := checkBuiltinReview(resolved.Agent.Value, admitted.execution); err != nil {
 			return admitted.execution, reportInvalid(cmd, err)
-		}
-		if fresh {
-			return admitted.execution, reportInvalid(cmd, errPiReview)
 		}
 	}
 	if err := checkPresets(cmd, presets, admitted.execution); err != nil {
@@ -703,6 +694,26 @@ func (w loopWiring) admit(cmd *cobra.Command, ref tracker.Ref, settings loop.Set
 		return admission{}, reportInvalid(cmd, err)
 	}
 	return admission{github: github, execution: execution}, nil
+}
+
+// checkBuiltinReview refuses an incompatible agent only when a fresh review can run.
+func checkBuiltinReview(name string, execution tracker.Execution) error {
+	adapter, err := agent.Lookup(name)
+	if err != nil {
+		return fmt.Errorf("choose the review agent: %w", err)
+	}
+	if adapter.SupportsBuiltinReview() {
+		return nil
+	}
+	fresh, err := loop.NeedsReviewAgent(execution)
+	if err != nil {
+		return fmt.Errorf("check whether the execution needs a review agent: %w", err)
+	}
+	if !fresh {
+		return nil
+	}
+	return fmt.Errorf("the review would run on %s, which has no subagents, and the built-in review prompt needs them: "+
+		"eject the review prompt with `smith loop prompt review > .smith/review.md` and point it at a subagent tool, or pass --no-review", name)
 }
 
 // checkPresets refuses, reported on cmd, an execution with an open task whose

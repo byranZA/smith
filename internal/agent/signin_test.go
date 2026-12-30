@@ -91,14 +91,7 @@ func TestClaudeParseStatus(t *testing.T) {
 		{"unknown method", `{"authMethod":"carrier-pigeon"}`, 0, agent.SignIn{Method: agent.MethodUnreadable}},
 		{"bad end date", `{"authMethod":"claude.ai","loginExpiresAt":"soon"}`, 0, agent.SignIn{Method: agent.MethodUnreadable}},
 	}
-	adapter, err := agent.Lookup("claude")
-	if err != nil {
-		t.Fatal(err)
-	}
-	login, ok := adapter.(agent.Login)
-	if !ok {
-		t.Fatal("claude adapter has no sign-in capability")
-	}
+	login := loginFor(t, "claude")
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -127,14 +120,7 @@ func TestCodexParseStatus(t *testing.T) {
 		{"empty output", "", 0, agent.SignIn{Method: agent.MethodUnreadable}},
 		{"unrecognised output", "hello", 0, agent.SignIn{Method: agent.MethodUnreadable}},
 	}
-	adapter, err := agent.Lookup("codex")
-	if err != nil {
-		t.Fatal(err)
-	}
-	login, ok := adapter.(agent.Login)
-	if !ok {
-		t.Fatal("codex adapter has no sign-in capability")
-	}
+	login := loginFor(t, "codex")
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -145,30 +131,35 @@ func TestCodexParseStatus(t *testing.T) {
 	}
 }
 
-func codexLogin(t *testing.T) agent.Login {
-	t.Helper()
-	adapter, err := agent.Lookup("codex")
-	if err != nil {
-		t.Fatal(err)
-	}
-	login, ok := adapter.(agent.Login)
-	if !ok {
-		t.Fatal("codex adapter has no sign-in capability")
-	}
-	return login
-}
-
-func TestCodexStatusCommandIsLoginStatus(t *testing.T) {
+func TestStatusCommandsRunDetached(t *testing.T) {
 	t.Parallel()
-	if got := codexLogin(t).StatusCommand(); got.Name != "codex" || !reflect.DeepEqual(got.Args, []string{"login", "status"}) {
-		t.Errorf("StatusCommand() = %+v, want codex login status", got)
+	for _, want := range []agent.Command{
+		{Name: "claude", Args: []string{"auth", "status"}},
+		{Name: "codex", Args: []string{"login", "status"}},
+	} {
+		t.Run(want.Name, func(t *testing.T) {
+			t.Parallel()
+			got := loginFor(t, want.Name).StatusCommand()
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("%s StatusCommand() = %+v, want %+v", want.Name, got, want)
+			}
+		})
 	}
 }
 
-func TestCodexLoginCommandIsAttachedDeviceAuth(t *testing.T) {
+func TestLoginCommandsRunAttached(t *testing.T) {
 	t.Parallel()
-	if got := codexLogin(t).LoginCommand(); !got.Attached || !reflect.DeepEqual(got.Args, []string{"login", "--device-auth"}) {
-		t.Errorf("LoginCommand() = %+v, want attached codex login --device-auth", got)
+	for _, want := range []agent.Command{
+		{Name: "claude", Args: []string{"auth", "login"}, Attached: true},
+		{Name: "codex", Args: []string{"login", "--device-auth"}, Attached: true},
+	} {
+		t.Run(want.Name, func(t *testing.T) {
+			t.Parallel()
+			got := loginFor(t, want.Name).LoginCommand()
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("%s LoginCommand() = %+v, want %+v", want.Name, got, want)
+			}
+		})
 	}
 }
 
@@ -201,22 +192,12 @@ func TestOnBoxCountsCodex(t *testing.T) {
 	}
 }
 
-func TestClaudeSignInCommands(t *testing.T) {
-	t.Parallel()
-	adapter, _ := agent.Lookup("claude")
-	login := adapter.(agent.Login)
-	if got := login.StatusCommand(); got.Name != "claude" || !reflect.DeepEqual(got.Args, []string{"auth", "status"}) {
-		t.Errorf("StatusCommand() = %+v, want claude auth status", got)
-	}
-	got := login.LoginCommand()
-	if got.Name != "claude" || !reflect.DeepEqual(got.Args, []string{"auth", "login"}) || !got.Attached {
-		t.Errorf("LoginCommand() = %+v, want attached claude auth login", got)
-	}
-}
-
 func TestPiHasNoSignIn(t *testing.T) {
 	t.Parallel()
-	adapter, _ := agent.Lookup("pi")
+	adapter, err := agent.Lookup("pi")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, ok := adapter.(agent.Login); ok {
 		t.Error("pi adapter can sign in, want it not to")
 	}
@@ -345,7 +326,7 @@ func TestStatusesReadsEachAgentOnTheBoxInNameOrder(t *testing.T) {
 
 func TestCodexLoginFailureExplainsDeviceCodeSetting(t *testing.T) {
 	t.Parallel()
-	got := codexLogin(t).LoginFailure("waiting...\nError: device auth timed out after 15 minutes\n")
+	got := loginFor(t, "codex").LoginFailure("waiting...\nError: device auth timed out after 15 minutes\n")
 	for _, want := range []string{
 		"codex login did not finish: codex is still not signed in.",
 		"https://chatgpt.com/settings/security",
@@ -359,27 +340,27 @@ func TestCodexLoginFailureExplainsDeviceCodeSetting(t *testing.T) {
 
 func TestCodexLoginFailureOtherOutputHasNoDiagnostic(t *testing.T) {
 	t.Parallel()
-	if got := codexLogin(t).LoginFailure("network unreachable"); got != "" {
+	if got := loginFor(t, "codex").LoginFailure("network unreachable"); got != "" {
 		t.Errorf("LoginFailure() = %q, want empty", got)
 	}
 }
 
 func TestClaudeLoginFailureHasNoDiagnostic(t *testing.T) {
 	t.Parallel()
-	if got := claudeLogin(t).LoginFailure("device auth timed out"); got != "" {
+	if got := loginFor(t, "claude").LoginFailure("device auth timed out"); got != "" {
 		t.Errorf("LoginFailure() = %q, want empty", got)
 	}
 }
 
-func claudeLogin(t *testing.T) agent.Login {
+func loginFor(t *testing.T, name string) agent.Login {
 	t.Helper()
-	adapter, err := agent.Lookup("claude")
+	adapter, err := agent.Lookup(name)
 	if err != nil {
 		t.Fatal(err)
 	}
 	login, ok := adapter.(agent.Login)
 	if !ok {
-		t.Fatal("claude adapter has no sign-in capability")
+		t.Fatalf("%s adapter has no sign-in capability", name)
 	}
 	return login
 }

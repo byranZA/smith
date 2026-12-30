@@ -32,7 +32,7 @@ roles:
   work: {{scalar .Agent}}
   # review runs once on the work branch when an unattended run closes the last
   # task, and files what it finds as tasks. Unset, nothing is reviewed.
-{{- if eq .Agent "pi"}}
+{{- if not (supportsBuiltinReview .Agent)}}
   # Pi needs a custom review prompt in .smith/review.md because the
   # built-in prompt requires subagents.
 {{- else}}

@@ -74,7 +74,10 @@ func render(values Preset) ([]byte, error) {
 		Preset
 		Default string
 	}{values, agent.Default}
-	tmpl, err := template.New("starter").Funcs(template.FuncMap{"scalar": scalar}).Parse(starterFile)
+	tmpl, err := template.New("starter").Funcs(template.FuncMap{
+		"scalar":                scalar,
+		"supportsBuiltinReview": supportsBuiltinReview,
+	}).Parse(starterFile)
 	if err != nil {
 		return nil, fmt.Errorf("parse repo starter: %w", err)
 	}
@@ -83,6 +86,13 @@ func render(values Preset) ([]byte, error) {
 		return nil, fmt.Errorf("render repo starter: %w", err)
 	}
 	return buf.Bytes(), nil
+}
+
+// supportsBuiltinReview reports whether the starter can offer a built-in review.
+// Parse reports unknown agents with the preset's other validation errors.
+func supportsBuiltinReview(name string) bool {
+	adapter, err := agent.Lookup(name)
+	return err == nil && adapter.SupportsBuiltinReview()
 }
 
 // scalar returns a string encoded as a YAML scalar for the starter.
