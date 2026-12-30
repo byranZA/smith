@@ -8,11 +8,9 @@ import (
 	"testing"
 
 	"github.com/byranZA/smith/internal/agent"
-	"github.com/byranZA/smith/internal/blueprint"
 	"github.com/byranZA/smith/internal/bootstrap"
 	"github.com/byranZA/smith/internal/config"
 	"github.com/byranZA/smith/internal/connection"
-	"github.com/byranZA/smith/internal/hint"
 	"github.com/byranZA/smith/internal/provider"
 )
 
@@ -186,9 +184,7 @@ func TestMachineStatusReportsOnlyAgySignInState(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			staged := func(hint.Invocation) (blueprint.Blueprint, error) {
-				return blueprint.Blueprint{Tools: map[string]string{"agy": "latest"}}, nil
-			}
+			staged := stagedAgentLogins(stageBox(t, "tools: {agy: latest}", nil))
 			run := func(_ context.Context, c agent.Command) (string, int) {
 				if c.Name != "agy" || strings.Join(c.Args, " ") != "login --status" {
 					t.Errorf("agent-status ran %+v, want agy login --status", c)

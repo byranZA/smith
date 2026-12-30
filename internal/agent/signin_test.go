@@ -222,14 +222,6 @@ func TestAssessCodex(t *testing.T) {
 	}
 }
 
-func TestOnBoxCountsCodex(t *testing.T) {
-	t.Parallel()
-	bp := blueprint.Blueprint{Tools: map[string]string{"codex": "latest"}, Repos: []blueprint.Repo{{Tools: map[string]string{"claude": "1"}}}}
-	if got, want := agent.OnBox(bp), []string{"claude", "codex"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("OnBox = %v, want %v", got, want)
-	}
-}
-
 func TestPiHasNoSignIn(t *testing.T) {
 	t.Parallel()
 	adapter, err := agent.Lookup("pi")
@@ -282,6 +274,50 @@ func TestAssess(t *testing.T) {
 	}
 }
 
+func TestOnBoxSelectsOneLoginPerAgentInNameOrder(t *testing.T) {
+	t.Parallel()
+	bp := blueprint.Blueprint{
+		Tools: map[string]string{"codex": "latest", "pi": "latest"},
+		Repos: []blueprint.Repo{
+			{Name: "first", Tools: map[string]string{"codex": "1", "claude": "1"}},
+			{Name: "second", Tools: map[string]string{"agy": "1", "claude": "2"}},
+		},
+	}
+	var got []string
+	for _, login := range agent.OnBox(bp) {
+		got = append(got, login.Name+":"+login.Repo)
+	}
+	if want := []string{"agy:second", "claude:first", "codex:"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("OnBox(%+v) = %v, want %v", bp, got, want)
+	}
+}
+
+func TestSelectedLoginsResolveWorkspaceOnceForRepoCommands(t *testing.T) {
+	t.Parallel()
+	bp := blueprint.Blueprint{
+		Tools: map[string]string{"codex": "latest"},
+		Repos: []blueprint.Repo{
+			{Name: "first", Tools: map[string]string{"codex": "1", "claude": "1"}},
+			{Name: "second", Tools: map[string]string{"agy": "1", "claude": "2"}},
+		},
+	}
+	calls := 0
+	logins, err := agent.OnBox(bp).InWorkspace(func() (string, error) {
+		calls++
+		return "/code", nil
+	})
+	if err != nil || calls != 1 {
+		t.Fatalf("InWorkspace = %v, %d resolutions, want success with one resolution", err, calls)
+	}
+	var got []string
+	for _, login := range logins {
+		got = append(got, login.LoginCommand().Dir, login.StatusCommand().Dir)
+	}
+	if want := []string{"/code/second", "/code/second", "/code/first", "/code/first", "", ""}; !reflect.DeepEqual(got, want) {
+		t.Errorf("selected command directories = %q, want %q", got, want)
+	}
+}
+
 func TestOnBox(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -300,7 +336,11 @@ func TestOnBox(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := agent.OnBox(tt.bp); !reflect.DeepEqual(got, tt.want) {
+			var got []string
+			for _, login := range agent.OnBox(tt.bp) {
+				got = append(got, login.Name)
+			}
+			if !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("OnBox(%+v) = %v, want %v", tt.bp, got, tt.want)
 			}
 		})
@@ -335,7 +375,7 @@ func TestLoginForRejectsAgentsThatCannotSignInOrAreOffTheBox(t *testing.T) {
 			}
 		})
 	}
-	if signer, err := agent.LoginFor(bp, "claude"); err != nil || signer == nil {
+	if signer, err := agent.LoginFor(bp, "claude"); err != nil || signer.Login == nil {
 		t.Errorf("LoginFor(claude) = %v, %v, want a login", signer, err)
 	}
 }
@@ -349,10 +389,7 @@ func TestStatusesReadsEachAgentOnTheBoxInNameOrder(t *testing.T) {
 		}
 		return "", -1
 	}
-	got, err := agent.Statuses(t.Context(), bp, run)
-	if err != nil {
-		t.Fatalf("Statuses: %v", err)
-	}
+	got := agent.Statuses(t.Context(), agent.OnBox(bp), run)
 	want := []agent.Status{
 		{Name: "claude", SignIn: agent.SignIn{Method: agent.MethodNone}},
 		{Name: "codex", SignIn: agent.SignIn{Method: agent.MethodUnreadable}},

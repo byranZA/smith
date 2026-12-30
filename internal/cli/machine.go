@@ -45,8 +45,8 @@ func newMachineCmd(resolve homeResolver, exec connection.Exec, dialer connection
 		newRenameCmd(resolve, exec),
 		newForgetCmd(resolve),
 		newStageConfigCmd(),
-		newAgentStatusCmd(stagedAgentBlueprint(staging.Root), signIn.status),
-		newAgentLoginCmd(stagedAgentBlueprint(staging.Root), signIn.login, signIn.status, signIn.term, clock),
+		newAgentStatusCmd(stagedAgentLogins(staging.Root), signIn.status),
+		newAgentLoginCmd(stagedAgentLogins(staging.Root), signIn.login, signIn.status, signIn.term, clock),
 	)
 	return cmd
 }

@@ -9,9 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/byranZA/smith/internal/blueprint"
 	"github.com/byranZA/smith/internal/config"
-	"github.com/byranZA/smith/internal/hint"
 	"github.com/byranZA/smith/internal/provider"
 )
 
@@ -94,12 +92,11 @@ exit 1
 	if err := os.WriteFile(filepath.Join(dir, "agy"), []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	staged := func(hint.Invocation) (blueprint.Blueprint, error) {
-		return blueprint.Blueprint{
-			Tools: map[string]string{"agy": "latest"},
-			Repos: []blueprint.Repo{{Name: "project", Tools: map[string]string{"agy": "latest"}}},
-		}, nil
-	}
+	staged := stagedAgentLogins(stageBox(t, `tools: {agy: latest}
+repos:
+  - url: https://forge.test/project.git
+    tools: {agy: latest}
+`, nil))
 	return agySetupStatus(t, staged, runStatusCommand)
 }
 
@@ -138,7 +135,7 @@ exit 1
 `
 
 // repoOnlyAgy exposes the stand-in CLI only through the declaring repo's mise environment.
-func repoOnlyAgy(t *testing.T, script string) stagedResolver {
+func repoOnlyAgy(t *testing.T, script string) stagedLogins {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -167,10 +164,10 @@ repos:
   - url: https://forge.test/project.git
     tools: {agy: 1.6.1}
 `, []byte(`{"access":"public","terminal":"tmux","workspace":"~/code"}`))
-	return stagedAgentBlueprint(root)
+	return stagedAgentLogins(root)
 }
 
-func agySetupStatus(t *testing.T, staged stagedResolver, status statusRunner) string {
+func agySetupStatus(t *testing.T, staged stagedLogins, status statusRunner) string {
 	t.Helper()
 	var response bytes.Buffer
 	cmd := newAgentStatusCmd(staged, status)

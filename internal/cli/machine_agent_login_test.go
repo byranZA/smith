@@ -3,15 +3,15 @@ package cli
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/byranZA/smith/internal/agent"
-	"github.com/byranZA/smith/internal/blueprint"
-	"github.com/byranZA/smith/internal/hint"
 	"github.com/byranZA/smith/internal/provider"
+	"github.com/byranZA/smith/internal/staging"
 )
 
 // loginOutput is what the fake login prints; tests that set it run serially.
@@ -20,15 +20,13 @@ var loginOutput string
 // loginBox runs agent-login on a box with claude, codex and pi.
 func loginBox(t *testing.T, loginCode int, statusJSON string, args ...string) (stdout, stderr string, ran []string, code int) {
 	t.Helper()
-	return loginBoxWith(t, map[string]string{"claude": "latest", "codex": "latest", "pi": "latest"}, loginCode, statusJSON, args...)
+	return loginBoxWith(t, "tools: {claude: latest, codex: latest, pi: latest}", loginCode, statusJSON, args...)
 }
 
 // loginBoxWith is loginBox for a box carrying the given tools.
-func loginBoxWith(t *testing.T, tools map[string]string, loginCode int, statusJSON string, args ...string) (stdout, stderr string, ran []string, code int) {
+func loginBoxWith(t *testing.T, document string, loginCode int, statusJSON string, args ...string) (stdout, stderr string, ran []string, code int) {
 	t.Helper()
-	staged := func(hint.Invocation) (blueprint.Blueprint, error) {
-		return blueprint.Blueprint{Tools: tools}, nil
-	}
+	staged := stagedAgentLogins(stageBox(t, document, nil))
 	login := func(_ context.Context, c agent.Command) (string, int) {
 		ran = append(ran, "login "+c.Name+" "+strings.Join(c.Args, " "))
 		return loginOutput, loginCode
@@ -45,6 +43,61 @@ func loginBoxWith(t *testing.T, tools map[string]string, loginCode int, statusJS
 	cmd.SetArgs(args)
 	code = codeFromError(cmd.ExecuteContext(t.Context()))
 	return out.String(), errBuf.String(), ran, code
+}
+
+func TestExplicitBoxLoginIgnoresUnrelatedRepoWithoutStagedResolution(t *testing.T) {
+	t.Parallel()
+	root := stageBox(t, `tools: {agy: latest}
+repos:
+  - url: https://forge.test/project.git
+    tools: {codex: latest}
+`, nil)
+	var ran []string
+	run := func(_ context.Context, c agent.Command) (string, int) {
+		ran = append(ran, c.Name+" "+strings.Join(c.Args, " ")+" dir="+c.Dir)
+		return "Signed in as operator@example.com (Google OAuth).", 0
+	}
+	cmd := newAgentLoginCmd(stagedAgentLogins(root), run, run, &scriptedTerminal{attended: true}, provider.SystemClock())
+	cmd.SetArgs([]string{"agy"})
+	cmd.SetOut(io.Discard)
+	if err := cmd.ExecuteContext(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"agy login --no-browser dir=", "agy login --status dir="}; !reflect.DeepEqual(ran, want) {
+		t.Errorf("agent-login agy ran %q, want %q", ran, want)
+	}
+}
+
+func TestSelectedRepoLoginRequiresStagedResolutionBeforeRunningCommands(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name string
+		args []string
+	}{
+		{"explicit", []string{"codex"}},
+		{"bulk", nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			root := stageBox(t, `tools: {agy: latest}
+repos:
+  - url: https://forge.test/project.git
+    tools: {codex: latest}
+`, nil)
+			run := func(_ context.Context, c agent.Command) (string, int) {
+				t.Fatalf("agent-login %v ran %+v without a staged resolution", tt.args, c)
+				return "", -1
+			}
+			cmd := newAgentLoginCmd(stagedAgentLogins(root), run, run, &scriptedTerminal{attended: true}, provider.SystemClock())
+			cmd.SetArgs(tt.args)
+			cmd.SilenceErrors = true
+			err := cmd.ExecuteContext(t.Context())
+			var absent *staging.AbsentError
+			if !errors.As(err, &absent) {
+				t.Errorf("agent-login %v error = %v, want missing staged resolution", tt.args, err)
+			}
+		})
+	}
 }
 
 func TestAgentLoginRunsClaudeLoginThenPrintsItsSignIn(t *testing.T) {
@@ -64,8 +117,7 @@ func TestAgentLoginRunsClaudeLoginThenPrintsItsSignIn(t *testing.T) {
 
 func TestAgentLoginRenewsAgyLoginBeforeCheckingStatus(t *testing.T) {
 	t.Parallel()
-	tools := map[string]string{"agy": "latest"}
-	stdout, stderr, ran, code := loginBoxWith(t, tools, 0, "Signed in as operator@example.com (Google OAuth).\n", "agy")
+	stdout, stderr, ran, code := loginBoxWith(t, "tools: {agy: latest}", 0, "Signed in as operator@example.com (Google OAuth).\n", "agy")
 	if code != 0 || stderr != "" {
 		t.Fatalf("agent-login agy exited %d with stderr %q, want 0 and no warnings", code, stderr)
 	}
@@ -136,7 +188,7 @@ func TestAgentLoginRefusesAnAgentTheBoxDoesNotCarry(t *testing.T) {
 	for _, name := range []string{"codex", "agy"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			_, stderr, ran, code := loginBoxWith(t, map[string]string{"claude": "latest"}, 0, "", name)
+			_, stderr, ran, code := loginBoxWith(t, "tools: {claude: latest}", 0, "", name)
 			if want := "this box does not carry " + name + "\n"; code != 1 || len(ran) != 0 || stderr != want {
 				t.Errorf("agent-login %s = exit %d, ran %v, stderr %q, want 1, no commands and %q", name, code, ran, stderr, want)
 			}
@@ -206,9 +258,7 @@ func (a *answersTerminal) ReadLine(prompt string) (string, error) {
 // offerBox runs agent-login with no agent on a box with claude and codex.
 func offerBox(t *testing.T, term *answersTerminal, statuses map[string]string) (stdout string, ran []string, code int) {
 	t.Helper()
-	staged := func(hint.Invocation) (blueprint.Blueprint, error) {
-		return blueprint.Blueprint{Tools: map[string]string{"claude": "latest", "codex": "latest"}}, nil
-	}
+	staged := stagedAgentLogins(stageBox(t, "tools: {claude: latest, codex: latest}", nil))
 	login := func(_ context.Context, c agent.Command) (string, int) {
 		ran = append(ran, "login "+c.Name)
 		return "", 0
@@ -299,9 +349,7 @@ func TestAgentLoginWithNoAgentAndNoTerminalIsAUsageError(t *testing.T) {
 func TestAgentLoginWithANamedAgentAndNoTerminalIsAUsageError(t *testing.T) {
 	t.Parallel()
 	var ran []string
-	staged := func(hint.Invocation) (blueprint.Blueprint, error) {
-		return blueprint.Blueprint{Tools: map[string]string{"claude": "latest"}}, nil
-	}
+	staged := stagedAgentLogins(stageBox(t, "tools: {claude: latest}", nil))
 	run := func(_ context.Context, c agent.Command) (string, int) {
 		ran = append(ran, c.Name)
 		return "", 0
@@ -336,12 +384,11 @@ func TestAgentLoginOffersAgyOnceOnlyForRecognisedSignOut(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			staged := func(hint.Invocation) (blueprint.Blueprint, error) {
-				return blueprint.Blueprint{
-					Tools: map[string]string{"agy": "latest"},
-					Repos: []blueprint.Repo{{Tools: map[string]string{"agy": "1.6.1"}}},
-				}, nil
-			}
+			staged := stagedAgentLogins(stageBox(t, `tools: {agy: latest}
+repos:
+  - url: https://forge.test/project.git
+    tools: {agy: latest}
+`, nil))
 			var ran []string
 			status := func(_ context.Context, c agent.Command) (string, int) {
 				ran = append(ran, c.Name+" "+strings.Join(c.Args, " "))
@@ -375,9 +422,7 @@ func TestAgentLoginOffersAgyOnceOnlyForRecognisedSignOut(t *testing.T) {
 
 func TestAgentLoginOfferNamesTheAuthCommandForADeclinedAgent(t *testing.T) {
 	t.Parallel()
-	staged := func(hint.Invocation) (blueprint.Blueprint, error) {
-		return blueprint.Blueprint{Tools: map[string]string{"codex": "latest"}}, nil
-	}
+	staged := stagedAgentLogins(stageBox(t, "tools: {codex: latest}", nil))
 	status := func(context.Context, agent.Command) (string, int) { return codexSignedOut, 1 }
 	login := func(context.Context, agent.Command) (string, int) { return "", 1 }
 	for _, answer := range []string{"n", "y"} {

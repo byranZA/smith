@@ -114,26 +114,6 @@ func assessLogin(name string, s SignIn, now time.Time) Assessment {
 	return a
 }
 
-// OnBox returns the sorted, de-duplicated agents a blueprint's box-level and
-// repo-level tools name whose adapter can sign in.
-func OnBox(b blueprint.Blueprint) []string {
-	var names []string
-	add := func(tools map[string]string) {
-		for name := range tools {
-			adapter, err := Lookup(name)
-			if _, ok := adapter.(Login); err == nil && ok && !slices.Contains(names, name) {
-				names = append(names, name)
-			}
-		}
-	}
-	add(b.Tools)
-	for _, r := range b.Repos {
-		add(r.Tools)
-	}
-	slices.Sort(names)
-	return names
-}
-
 // StatusRunner runs an agent's status command, returning its stdout (its stderr
 // when stdout is empty) and exit code; a command that cannot run reports -1.
 type StatusRunner func(ctx context.Context, cmd Command) (stdout string, exitCode int)
@@ -164,60 +144,102 @@ func (e *NotOnBoxError) Error() string {
 	return fmt.Sprintf("this box does not carry %s", e.Name)
 }
 
-// LoginFor returns the named agent's login when it can sign in and the
-// blueprint puts it on the box. A repo-only agent uses the first declaring
-// repo under the resolved workspace.
-func LoginFor(b blueprint.Blueprint, name string) (Login, error) {
+// BoxLogin pairs an agent's login with its declaring repo, empty for box tools.
+type BoxLogin struct {
+	Name string
+	Login
+	Repo string
+	dir  string
+}
+
+// Logins holds selected logins in agent name order.
+type Logins []BoxLogin
+
+// OnBox returns the box's logins once each in agent name order.
+func OnBox(b blueprint.Blueprint) Logins {
+	var logins Logins
+	for _, name := range Known() {
+		signer, ok := adapters[name].(Login)
+		if !ok {
+			continue
+		}
+		if login, found := loginOnBox(b, name, signer); found {
+			logins = append(logins, login)
+		}
+	}
+	return logins
+}
+
+// LoginFor returns the named agent's login if the box carries it.
+func LoginFor(b blueprint.Blueprint, name string) (BoxLogin, error) {
 	adapter, err := Lookup(name)
 	if err != nil {
-		return nil, err
+		return BoxLogin{}, err
 	}
 	signer, ok := adapter.(Login)
 	if !ok {
-		return nil, &NoLoginError{Name: name}
+		return BoxLogin{}, &NoLoginError{Name: name}
 	}
+	login, found := loginOnBox(b, name, signer)
+	if !found {
+		return BoxLogin{}, &NotOnBoxError{Name: name}
+	}
+	return login, nil
+}
+
+// loginOnBox prefers box tools and otherwise uses the first declaring repo.
+func loginOnBox(b blueprint.Blueprint, name string, signer Login) (BoxLogin, bool) {
+	login := BoxLogin{Name: name, Login: signer}
 	if _, ok := b.Tools[name]; ok {
-		return signer, nil
+		return login, true
 	}
 	for _, repo := range b.Repos {
 		if _, ok := repo.Tools[name]; ok {
-			return repoLogin{Login: signer, dir: filepath.Join(b.Workspace, repo.Name)}, nil
+			login.Repo = repo.Name
+			return login, true
 		}
 	}
-	return nil, &NotOnBoxError{Name: name}
+	return BoxLogin{}, false
 }
 
-// repoLogin runs both commands in the first declaring repo's toolchain.
-type repoLogin struct {
-	Login
-	dir string
-}
-
-// LoginCommand starts the login with the repo's tools.
-func (r repoLogin) LoginCommand() Command {
-	cmd := r.Login.LoginCommand()
-	cmd.Dir = r.dir
-	return cmd
-}
-
-// StatusCommand reads sign-in state with the repo's tools.
-func (r repoLogin) StatusCommand() Command {
-	cmd := r.Login.StatusCommand()
-	cmd.Dir = r.dir
-	return cmd
-}
-
-// Statuses reads the sign-in of each agent the blueprint puts on the box,
-// in name order, by running each agent's status command through run.
-func Statuses(ctx context.Context, b blueprint.Blueprint, run StatusRunner) ([]Status, error) {
-	out := []Status{}
-	for _, name := range OnBox(b) {
-		signer, err := LoginFor(b, name)
-		if err != nil {
-			return nil, fmt.Errorf("agent %s: %w", name, err)
+// InWorkspace sets command directories, resolving the workspace once if any login needs it.
+func (logins Logins) InWorkspace(resolve func() (string, error)) (Logins, error) {
+	if !slices.ContainsFunc(logins, func(l BoxLogin) bool { return l.Repo != "" }) {
+		return logins, nil
+	}
+	workspace, err := resolve()
+	if err != nil {
+		return nil, fmt.Errorf("resolve agent workspace: %w", err)
+	}
+	out := slices.Clone(logins)
+	for i, login := range out {
+		if login.Repo != "" {
+			out[i].dir = filepath.Join(workspace, login.Repo)
 		}
-		stdout, code := run(ctx, signer.StatusCommand())
-		out = append(out, Status{Name: name, SignIn: signer.ParseStatus(stdout, code)})
 	}
 	return out, nil
+}
+
+// LoginCommand starts the login in the selected toolchain.
+func (l BoxLogin) LoginCommand() Command {
+	cmd := l.Login.LoginCommand()
+	cmd.Dir = l.dir
+	return cmd
+}
+
+// StatusCommand reads sign-in state in the selected toolchain.
+func (l BoxLogin) StatusCommand() Command {
+	cmd := l.Login.StatusCommand()
+	cmd.Dir = l.dir
+	return cmd
+}
+
+// Statuses reads each selected agent's sign-in in order through run.
+func Statuses(ctx context.Context, logins Logins, run StatusRunner) []Status {
+	out := make([]Status, 0, len(logins))
+	for _, login := range logins {
+		stdout, code := run(ctx, login.StatusCommand())
+		out = append(out, Status{Name: login.Name, SignIn: login.ParseStatus(stdout, code)})
+	}
+	return out
 }

@@ -14,7 +14,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/byranZA/smith/internal/agent"
-	"github.com/byranZA/smith/internal/blueprint"
 	"github.com/byranZA/smith/internal/provider"
 )
 
@@ -53,10 +52,10 @@ func runLoginCommand(ctx context.Context, cmd agent.Command) (string, int) {
 }
 
 // signInFor reads the named agent's sign-in through its status command.
-func signInFor(ctx context.Context, signer agent.Login, name string, status statusRunner, now time.Time) (agent.SignIn, agent.Assessment) {
+func signInFor(ctx context.Context, signer agent.BoxLogin, status statusRunner, now time.Time) (agent.SignIn, agent.Assessment) {
 	stdout, code := status(ctx, signer.StatusCommand())
 	in := signer.ParseStatus(stdout, code)
-	return in, agent.Assess(name, in, now)
+	return in, agent.Assess(signer.Name, in, now)
 }
 
 // printSignIn writes the agent's sign-in line to stdout and its warnings to stderr.
@@ -74,42 +73,34 @@ func printSignIn(cmd *cobra.Command, name string, assessed agent.Assessment) err
 
 // signInAgent runs the agent's login, then prints its sign-in. A login that
 // exits unsuccessfully is a usage error saying the agent is still not signed in.
-func signInAgent(cmd *cobra.Command, name string, signer agent.Login, login loginRunner, status statusRunner, clock provider.Clock) error {
+func signInAgent(cmd *cobra.Command, signer agent.BoxLogin, login loginRunner, status statusRunner, clock provider.Clock) error {
 	if printed, code := login(cmd.Context(), signer.LoginCommand()); code != 0 {
 		if diagnostic := signer.LoginFailure(printed); diagnostic != "" {
 			return reportInvalid(cmd, errors.New(diagnostic))
 		}
-		return reportInvalid(cmd, fmt.Errorf("%s login did not finish: %s is still not signed in", name, name))
+		return reportInvalid(cmd, fmt.Errorf("%s login did not finish: %s is still not signed in", signer.Name, signer.Name))
 	}
-	_, assessed := signInFor(cmd.Context(), signer, name, status, clock.Now())
-	return printSignIn(cmd, name, assessed)
+	_, assessed := signInFor(cmd.Context(), signer, status, clock.Now())
+	return printSignIn(cmd, signer.Name, assessed)
 }
 
 // offerSignIns shows each agent's sign-in and offers, in turn, a login for
 // each one that is not signed in. A declined offer or a failed login names the
 // `machine auth` command for later and moves on to the next agent.
-func offerSignIns(cmd *cobra.Command, b blueprint.Blueprint, login loginRunner, status statusRunner, term terminal, clock provider.Clock) error {
+func offerSignIns(cmd *cobra.Command, logins agent.Logins, login loginRunner, status statusRunner, term terminal, clock provider.Clock) error {
 	box := invocation(cmd, "", nil).Box
-	names := agent.OnBox(b)
-	missing := map[string]agent.Login{}
-	for _, name := range names {
-		signer, err := agent.LoginFor(b, name)
-		if err != nil {
-			return fmt.Errorf("agent %s: %w", name, err)
-		}
-		in, assessed := signInFor(cmd.Context(), signer, name, status, clock.Now())
-		if err := printSignIn(cmd, name, assessed); err != nil {
+	var missing agent.Logins
+	for _, signer := range logins {
+		in, assessed := signInFor(cmd.Context(), signer, status, clock.Now())
+		if err := printSignIn(cmd, signer.Name, assessed); err != nil {
 			return err
 		}
 		if in.Method == agent.MethodNone {
-			missing[name] = signer
+			missing = append(missing, signer)
 		}
 	}
-	for _, name := range names {
-		signer, ok := missing[name]
-		if !ok {
-			continue
-		}
+	for _, signer := range missing {
+		name := signer.Name
 		answer, err := term.ReadLine(fmt.Sprintf("Sign %s in now? [y/N] ", name))
 		if err != nil {
 			return fmt.Errorf("read answer: %w", err)
@@ -120,7 +111,7 @@ func offerSignIns(cmd *cobra.Command, b blueprint.Blueprint, login loginRunner, 
 			}
 			continue
 		}
-		if err := signInAgent(cmd, name, signer, login, status, clock); err != nil {
+		if err := signInAgent(cmd, signer, login, status, clock); err != nil {
 			if _, ok := errors.AsType[*exitError](err); !ok {
 				return err
 			}
@@ -148,7 +139,7 @@ func printLater(cmd *cobra.Command, box, name string) error {
 // on-box half of `machine auth`. With an agent it runs that agent's login on
 // the terminal it was handed, then prints the sign-in line. With none it offers
 // a login for each agent not signed in.
-func newAgentLoginCmd(staged stagedResolver, login loginRunner, status statusRunner, term terminal, clock provider.Clock) *cobra.Command {
+func newAgentLoginCmd(staged stagedLogins, login loginRunner, status statusRunner, term terminal, clock provider.Clock) *cobra.Command {
 	return &cobra.Command{
 		Use:          "agent-login [agent]",
 		Hidden:       true,
@@ -159,23 +150,14 @@ func newAgentLoginCmd(staged stagedResolver, login loginRunner, status statusRun
 			if !attended(term) {
 				return reportInvalid(cmd, errors.New("no terminal is attached, and signing an agent in needs one: run it from a terminal"))
 			}
-			if len(args) == 0 {
-				b, err := staged(invocation(cmd, "machine agent-login", args))
-				if err != nil {
-					return err
-				}
-				return offerSignIns(cmd, b, login, status, term, clock)
-			}
-			name := args[0]
-			b, err := staged(invocation(cmd, "machine agent-login", args))
+			logins, err := staged(cmd, "machine agent-login", args)
 			if err != nil {
 				return err
 			}
-			signer, err := agent.LoginFor(b, name)
-			if err != nil {
-				return reportInvalid(cmd, err)
+			if len(args) == 0 {
+				return offerSignIns(cmd, logins, login, status, term, clock)
 			}
-			return signInAgent(cmd, name, signer, login, status, clock)
+			return signInAgent(cmd, logins[0], login, status, clock)
 		},
 	}
 }

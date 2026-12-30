@@ -4,31 +4,38 @@ import (
 	"os"
 
 	"github.com/byranZA/smith/internal/agent"
-	"github.com/byranZA/smith/internal/blueprint"
-	"github.com/byranZA/smith/internal/hint"
 	"github.com/byranZA/smith/internal/misetrust"
+	"github.com/spf13/cobra"
 )
 
-// stagedAgentBlueprint reads the staged blueprint with the resolved workspace
-// when an agent needs a repo's toolchain.
-func stagedAgentBlueprint(root string) stagedResolver {
-	return func(inv hint.Invocation) (blueprint.Blueprint, error) {
+// stagedLogins reads the selected logins for an on-box command.
+type stagedLogins func(cmd *cobra.Command, verb string, args []string) (agent.Logins, error)
+
+// stagedAgentLogins resolves the workspace only for selected repo tools.
+func stagedAgentLogins(root string) stagedLogins {
+	return func(cmd *cobra.Command, verb string, args []string) (agent.Logins, error) {
+		inv := invocation(cmd, verb, args)
 		b, err := stagedBlueprintIn(root, inv)
 		if err != nil {
-			return blueprint.Blueprint{}, err
+			return nil, err
 		}
-		for _, name := range agent.OnBox(b) {
-			if _, ok := b.Tools[name]; ok {
-				continue
+		var logins agent.Logins
+		if len(args) == 0 {
+			logins = agent.OnBox(b)
+		} else {
+			login, err := agent.LoginFor(b, args[0])
+			if err != nil {
+				return nil, reportInvalid(cmd, err)
 			}
+			logins = agent.Logins{login}
+		}
+		return logins.InWorkspace(func() (string, error) {
 			r, err := stagedResolutionIn(root, inv)
 			if err != nil {
-				return blueprint.Blueprint{}, err
+				return "", err
 			}
-			b.Workspace, err = boxPath(r.Workspace)
-			return b, err
-		}
-		return b, nil
+			return boxPath(r.Workspace)
+		})
 	}
 }
 

@@ -7,8 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/byranZA/smith/internal/blueprint"
-	"github.com/byranZA/smith/internal/hint"
 	"github.com/byranZA/smith/internal/provider"
 )
 
@@ -121,9 +119,7 @@ func loginProcess(t *testing.T, name, script, input string) (string, string, int
 	t.Cleanup(func() {
 		os.Stdin, os.Stdout, os.Stderr = stdin, stdout, stderr
 	})
-	staged := func(hint.Invocation) (blueprint.Blueprint, error) {
-		return blueprint.Blueprint{Tools: map[string]string{name: "latest"}}, nil
-	}
+	staged := stagedAgentLogins(stageBox(t, "tools: {"+name+": latest}", nil))
 	cmd := newAgentLoginCmd(staged, runLoginCommand, runStatusCommand, &scriptedTerminal{attended: true}, provider.SystemClock())
 	cmd.SilenceErrors = true
 	cmd.SetArgs([]string{name})

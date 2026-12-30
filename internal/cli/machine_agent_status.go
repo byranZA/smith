@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -58,7 +57,7 @@ func runStatusCommand(ctx context.Context, cmd agent.Command) (string, int) {
 // newAgentStatusCmd builds the hidden `smith machine agent-status`, the on-box
 // half of the sign-in line in `machine status`: it prints each agent on this
 // box's sign-in as a JSON array, reading each agent CLI's own status report.
-func newAgentStatusCmd(staged stagedResolver, run statusRunner) *cobra.Command {
+func newAgentStatusCmd(staged stagedLogins, run statusRunner) *cobra.Command {
 	return &cobra.Command{
 		Use:          "agent-status",
 		Hidden:       true,
@@ -66,14 +65,11 @@ func newAgentStatusCmd(staged stagedResolver, run statusRunner) *cobra.Command {
 		Short:        "Print each agent's sign-in on this box as JSON",
 		Args:         cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			b, err := staged(invocation(cmd, "machine agent-status", nil))
+			logins, err := staged(cmd, "machine agent-status", nil)
 			if err != nil {
 				return err
 			}
-			signIns, err := agent.Statuses(cmd.Context(), b, run)
-			if err != nil {
-				return fmt.Errorf("agent-status: %w", err)
-			}
+			signIns := agent.Statuses(cmd.Context(), logins, run)
 			return writeDocument(cmd.OutOrStdout(), signIns)
 		},
 	}
