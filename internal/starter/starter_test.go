@@ -77,7 +77,7 @@ func TestPersonalBlueprintExplainsAgentCredentials(t *testing.T) {
 		"takes precedence over login",
 	} {
 		if !strings.Contains(blueprint, want) {
-			t.Errorf("personal.yaml lacks %q", want)
+			t.Errorf("Scaffold(config.NewHome(%q), blueprint.Git{}) wrote personal.yaml:\n%s\nwant it to contain %q", dir, blueprint, want)
 		}
 	}
 }

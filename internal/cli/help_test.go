@@ -184,7 +184,7 @@ func TestHelpAgentsShowsHowToChooseTheStarterPresetAgent(t *testing.T) {
 		"smith repo init --agent codex\n",
 	} {
 		if !strings.Contains(out.String(), want) {
-			t.Errorf("smith help agents lacks %q", want)
+			t.Errorf("smith help agents output:\n%s\nwant it to contain %q", out.String(), want)
 		}
 	}
 }
