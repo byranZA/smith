@@ -291,6 +291,8 @@ func TestLoopRunRefusesAReviewOnPiWithoutAnEjectedPromptBeforeAnyAgentRuns(t *te
 }
 
 func TestLoopRunSendsPiTheEjectedReviewPrompt(t *testing.T) {
+	t.Parallel()
+
 	gh := &fakeTracker{issues: map[string]string{"42": specJSON(43), "43": taskJSON(43, "CLOSED", "ready-for-agent")}}
 	launcher := &recordingAgent{fakeAgent: fakeAgent{gh: gh}}
 	file := strings.Replace(opusRepoFile, "presets:\n", piPreset, 1) + "  review: pirev\nlimits:\n  task_attempts: 1\n"
@@ -310,6 +312,8 @@ func TestLoopRunSendsPiTheEjectedReviewPrompt(t *testing.T) {
 }
 
 func TestLoopRunInteractiveIgnoresPiReviewCompatibility(t *testing.T) {
+	t.Parallel()
+
 	gh := &fakeTracker{issues: map[string]string{"42": specJSON(43), "43": taskJSON(43, "OPEN", "ready-for-agent")}}
 	launcher := &recordingAgent{fakeAgent: fakeAgent{gh: gh}}
 	w, _ := repoWith(t, gh, launcher, opusRepoFile+"  review: opus\n")
@@ -322,6 +326,8 @@ func TestLoopRunInteractiveIgnoresPiReviewCompatibility(t *testing.T) {
 }
 
 func TestLoopRunSkipsPiReviewWithNoReview(t *testing.T) {
+	t.Parallel()
+
 	file := strings.Replace(opusRepoFile, "presets:\n", piPreset, 1) + "  review: pirev\n"
 	gh := &fakeTracker{issues: map[string]string{"42": specJSON(43), "43": taskJSON(43, "OPEN", "ready-for-agent")}}
 	launcher := &recordingAgent{fakeAgent: fakeAgent{gh: gh}}

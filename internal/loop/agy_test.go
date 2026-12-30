@@ -104,6 +104,8 @@ func withReview(t *testing.T, l loop.Loop, flags preset.Flags) loop.Loop {
 }
 
 func TestAgySelectionAcrossWorkAndReview(t *testing.T) {
+	t.Parallel()
+
 	for _, tt := range []struct {
 		name         string
 		flags        preset.Flags
@@ -122,6 +124,8 @@ func TestAgySelectionAcrossWorkAndReview(t *testing.T) {
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
 			b := &board{tasks: []tracker.Task{labelled(43, tt.label)}}
 			l, _ := reviewingLoop(t, b, noFindings)
 			l = withReview(t, l, tt.flags)

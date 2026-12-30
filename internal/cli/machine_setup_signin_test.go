@@ -195,6 +195,8 @@ func checkUnattendedAgySetup(t *testing.T, response string) {
 }
 
 func TestSetupOffersAgyLoginOnlyForSignedOutStatus(t *testing.T) {
+	t.Parallel()
+
 	for _, tt := range []struct {
 		method, line string
 		logins       int
@@ -204,6 +206,8 @@ func TestSetupOffersAgyLoginOnlyForSignedOutStatus(t *testing.T) {
 		{"unreadable", "agy: sign-in could not be read", 0},
 	} {
 		t.Run(tt.method, func(t *testing.T) {
+			t.Parallel()
+
 			response := `[{"name":"agy","method":"` + tt.method + `"}]`
 			stdout, stderr, box, code := runSetupSigningIn(t, true, response)
 			if code != 0 || len(box.logins()) != tt.logins {
