@@ -12,7 +12,7 @@ flowchart LR
   subgraph box["The box: a VPS smith provisioned"]
     onbox["smith"] --> sess["tmux sessions<br/>one per repo and branch"]
     sess --> loop["the loop"]
-    loop --> agent["coding agent<br/>claude · codex · pi"]
+    loop --> agent["coding agent<br/>agy · claude · codex · pi"]
   end
   cli -- "relayed over SSH" --> onbox
   loop <-- "which task next?<br/>did the agent close it?" --> issues[("GitHub Issues")]
@@ -240,12 +240,12 @@ Attaching adds no listener, no port, no tunnel and no new credential — it is `
 **On a box.** `smith loop run <box> <issue> --repo <name>` runs it on a box, in a loop-driven session that outlives your connection, after a preflight that refuses in your terminal what the session would refuse. `smith session attach` watches it read-only. `--interactive` runs one task with the agent attached to your terminal, and pairs you with an agent on a task meant for a human.
 → [docs/loop.md](docs/loop.md#on-a-box---repo)
 
-**The repo file.** `.smith/repo.yaml` holds the loop settings the repo shares: named **presets** (an agent — `claude`, `codex` or `pi` — with a model and effort, chosen whole) with the `work` role pointed at one, plus its push setting, prepare command and triage labels. A task can run on a preset of its own with a `preset:<name>` label. The loop prompt is deliberately generic and sends the agent to the repo's own `AGENTS.md`; it asks the agent to end every attempt with a two-part report, on the task and on its environment, which the loop posts as a comment on the task. Eject it to `.smith/prompt.md` to change it; its `{{REPORT_FILE}}` placeholder is where that report is written.
+**The repo file.** `.smith/repo.yaml` holds the loop settings the repo shares: named **presets** (an agent — `agy`, `claude`, `codex` or `pi` — with a model and effort, chosen whole) with the `work` role pointed at one, plus its push setting, prepare command and triage labels. A task can run on a preset of its own with a `preset:<name>` label. The loop prompt is deliberately generic and sends the agent to the repo's own `AGENTS.md`; it asks the agent to end every attempt with a two-part report, on the task and on its environment, which the loop posts as a comment on the task. Eject it to `.smith/prompt.md` to change it; its `{{REPORT_FILE}}` placeholder is where that report is written.
 → [docs/loop.md](docs/loop.md#the-repo-file)
 
 > **smith provisions no service's credentials.** It places files and exports environment variables. (The loop reads GitHub Issues through your own authenticated `gh`, and holds no credential of its own.) A blueprint declaring `GITHUB_TOKEN` beside `https://` clone URLs **will not authenticate** — git needs a credential helper for that, and smith will not notice. Place the helper's config yourself, or clone over SSH and place the key: [a box that can clone and run the loop](docs/blueprints.md#a-box-that-can-clone-and-run-the-loop).
 
-> **An unattended run asks you nothing.** No one is there to approve anything, and `codex --yolo` bypasses both its approvals and its sandbox. Run the unattended loop where an agent with your shell is acceptable: a box, a container, or a machine you would trust it on.
+> **An unattended run asks you nothing.** `agy --dangerously-skip-permissions` approves shell commands and file writes. `codex --yolo` bypasses both its approvals and its sandbox. Run the unattended loop where an agent with your shell is acceptable: a box, a container, or a machine you would trust it on.
 
 ## Documentation
 

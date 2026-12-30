@@ -2,12 +2,16 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/byranZA/smith/internal/agent"
+	"github.com/byranZA/smith/internal/blueprint"
 	"github.com/byranZA/smith/internal/config"
+	"github.com/byranZA/smith/internal/hint"
 	"github.com/byranZA/smith/internal/provider"
 )
 
@@ -66,6 +70,52 @@ func TestSetupWithNoTerminalListsSignInsAndNamesTheAuthCommandPerMissingAgent(t 
 	}
 	if strings.Contains(stdout, "machine auth dev codex") {
 		t.Errorf("stdout = %q, want no command for the agent already signed in", stdout)
+	}
+}
+
+func TestUnattendedSetupNamesTheAuthCommandForRepoOnlyAgy(t *testing.T) {
+	staged := func(hint.Invocation) (blueprint.Blueprint, error) {
+		return blueprint.Blueprint{Repos: []blueprint.Repo{{Tools: map[string]string{"agy": "latest"}}}}, nil
+	}
+	status := func(context.Context, agent.Command) (string, int) {
+		return "Error: not signed in; run 'antigravity login' to sign in", 1
+	}
+	var response bytes.Buffer
+	cmd := newAgentStatusCmd(staged, status)
+	cmd.SetOut(&response)
+	cmd.SetArgs(nil)
+	if err := cmd.ExecuteContext(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	stdout, stderr, box, code := runSetupSigningIn(t, false, response.String())
+	if code != 0 || len(box.logins()) != 0 {
+		t.Fatalf("setup exit = %d, logins = %v, stderr = %q, want success without login", code, box.logins(), stderr)
+	}
+	if want := "sign agy in later: smith machine auth dev agy\n"; strings.Count(stdout, want) != 1 {
+		t.Errorf("setup stdout = %q, want %q once", stdout, want)
+	}
+}
+
+func TestSetupOffersAgyLoginOnlyForSignedOutStatus(t *testing.T) {
+	for _, tt := range []struct {
+		method, line string
+		logins       int
+	}{
+		{"none", "", 1},
+		{"login", "agy: signed in", 0},
+		{"unreadable", "agy: sign-in could not be read", 0},
+	} {
+		t.Run(tt.method, func(t *testing.T) {
+			response := `[{"name":"agy","method":"` + tt.method + `"}]`
+			stdout, stderr, box, code := runSetupSigningIn(t, true, response)
+			if code != 0 || len(box.logins()) != tt.logins {
+				t.Fatalf("setup exit = %d, logins = %v, stderr = %q, want success with %d offers", code, box.logins(), stderr, tt.logins)
+			}
+			if !strings.Contains(stdout, tt.line) || strings.Contains(stdout, "smith machine auth dev agy") {
+				t.Errorf("setup stdout = %q, want %q without a later login command", stdout, tt.line)
+			}
+		})
 	}
 }
 

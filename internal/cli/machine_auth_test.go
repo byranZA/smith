@@ -31,6 +31,22 @@ func runAuth(t *testing.T, attended bool, ssh *fakeSSHRelay, execer *fakeExec, a
 	return errBuf.String(), code
 }
 
+func TestMachineAuthHelpNamesAgyLoginAndExplainsUnreadableStatus(t *testing.T) {
+	t.Parallel()
+	root := newRootCmd()
+	root.SetArgs([]string{"machine", "auth", "--help"})
+	var out bytes.Buffer
+	root.SetOut(&out)
+	if err := root.Execute(); err != nil {
+		t.Fatalf("machine auth --help: %v", err)
+	}
+	for _, want := range []string{"smith machine auth dev agy", "agy login --no-browser", "skips unreadable"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("machine auth --help lacks %q", want)
+		}
+	}
+}
+
 func TestMachineAuthHandsTheTerminalToTheBoxLogin(t *testing.T) {
 	t.Parallel()
 	for _, name := range []string{"claude", "agy"} {

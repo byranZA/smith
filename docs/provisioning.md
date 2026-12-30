@@ -45,6 +45,8 @@ smith machine setup ubuntu@203.0.113.10 --name dev
 
 Setup first prints the access mode it resolved and where it came from — `access: public (built-in default)`, or `access: tailscale (blueprint)` when a blueprint or your preferences ask for the tailnet — and then the preflight result. A preferences file or blueprint that will not read refuses the run with `setup refused:` before the box is touched.
 
+At the end of setup, smith offers a login once per agent that reports being signed out. Without a terminal it prints the command to run later. For Google Antigravity, add `agy: latest` to the blueprint's `tools` and use `smith machine auth dev agy` to sign in. See [agent login and status](./blueprints.md#the-agents-credential).
+
 When it finishes, the box is reachable as the `smith` user over hardened public
 SSH, and smith has written down the address it just proved — so you address the
 box by the name you gave it from now on:

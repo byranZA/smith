@@ -318,6 +318,60 @@ func TestAgentLoginWithANamedAgentAndNoTerminalIsAUsageError(t *testing.T) {
 	}
 }
 
+func TestAgentLoginOffersAgyOnceOnlyForRecognisedSignOut(t *testing.T) {
+	t.Parallel()
+	const signedOut = "Error: not signed in; run 'antigravity login' to sign in"
+	for _, tt := range []struct {
+		name, status string
+		exit         int
+		want         string
+		prompts      []string
+	}{
+		{"declined", signedOut, 1, "agy: not signed in\nsign agy in later: smith machine auth dev agy\n", []string{"Sign agy in now? [y/N] "}},
+		{"signed in", "Signed in as operator@example.com (Google OAuth).", 0, "agy: signed in · no end date known\n", nil},
+		{"unfamiliar", "Signed in as operator@example.com (Vertex AI).", 0, "agy: sign-in could not be read\n", nil},
+		{"contradictory", signedOut, 0, "agy: sign-in could not be read\n", nil},
+		{"unavailable", "", -1, "agy: sign-in could not be read\n", nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			staged := func(hint.Invocation) (blueprint.Blueprint, error) {
+				return blueprint.Blueprint{
+					Tools: map[string]string{"agy": "latest"},
+					Repos: []blueprint.Repo{{Tools: map[string]string{"agy": "1.6.1"}}},
+				}, nil
+			}
+			var ran []string
+			status := func(_ context.Context, c agent.Command) (string, int) {
+				ran = append(ran, c.Name+" "+strings.Join(c.Args, " "))
+				return tt.status, tt.exit
+			}
+			login := func(context.Context, agent.Command) (string, int) {
+				t.Fatal("unexpected agy login")
+				return "", 1
+			}
+			term := &answersTerminal{attended: true, answers: []string{"n"}}
+			cmd := newAgentLoginCmd(staged, login, status, term, provider.SystemClock())
+			cmd.Flags().String(relayedBoxFlag, "", "")
+			cmd.SetArgs([]string{"--" + relayedBoxFlag, "dev"})
+			var out bytes.Buffer
+			cmd.SetOut(&out)
+			if err := cmd.ExecuteContext(t.Context()); err != nil {
+				t.Fatalf("agent-login: %v", err)
+			}
+			if want := []string{"agy login --status"}; !reflect.DeepEqual(ran, want) {
+				t.Errorf("agent-login ran %v, want %v", ran, want)
+			}
+			if !reflect.DeepEqual(term.prompts, tt.prompts) {
+				t.Errorf("agent-login prompts = %q, want %q", term.prompts, tt.prompts)
+			}
+			if out.String() != tt.want {
+				t.Errorf("agent-login stdout = %q, want %q", out.String(), tt.want)
+			}
+		})
+	}
+}
+
 func TestAgentLoginOfferNamesTheAuthCommandForADeclinedAgent(t *testing.T) {
 	t.Parallel()
 	staged := func(hint.Invocation) (blueprint.Blueprint, error) {

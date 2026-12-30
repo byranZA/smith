@@ -37,18 +37,21 @@ func newAuthCmd(w authWiring) *cobra.Command {
 		Short:       "Sign a coding agent in on a box, on your terminal",
 		Long: help(`Run an agent's own login on the box, attached to this terminal, and then
 print its sign-in. It signs the agent in again even when it is already signed
-in. The agent must be one the box carries and that has a login of its own: pi
-takes a credential in the box env instead. An ANTHROPIC_API_KEY or
+in. The box must carry agy, claude or codex in its box or repo tools. Pi takes
+a credential in the box env instead. An ANTHROPIC_API_KEY or
 CLAUDE_CODE_OAUTH_TOKEN in the box env takes precedence over the login, which
 it warns of and still succeeds.
 
-With no agent named, it shows each agent on the box's sign-in and offers to sign
-in each one that is not signed in, one at a time. When every agent is signed in
-it runs no login.
+For Google Antigravity, smith runs agy login --no-browser on the box. Open
+the link in your browser and paste the code directly into agy's prompt.
+
+With no agent named, smith shows each agent's sign-in and offers login once
+per agent that reports being signed out. It skips unreadable statuses.
 
 A login that exits unsuccessfully exits non-zero, saying the agent is still not
 signed in.`, handsOverHelp) + "\n\n" + exits(0, 1, 3, 4, 5, 6),
 		Example: `  smith machine auth dev claude
+  smith machine auth dev agy
   smith machine auth dev`,
 		Args: cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {

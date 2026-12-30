@@ -352,24 +352,28 @@ How the token reaches each shell on the box is in [What a shell on the box gets]
 
 ### The agent's credential
 
-The loop's agent is a box-level tool, and it needs a way to sign in on the box. For a subscription that way is a login made on the box itself:
+Declare the loop's agent under the blueprint's box-level `tools`. For Google Antigravity, uncomment `agy: latest` and its `tools:` key in the personal starter, or add the entry to your existing tools. Run `smith machine setup dev --blueprint personal` to apply that blueprint to an existing box named `dev`. Smith installs agy only when you declare it.
+
+The agent needs a way to sign in on the box. For a subscription that way is a login made on the box itself:
 
 ```sh
 smith machine auth dev claude
 ```
 
-`machine setup` ends by offering the same login for each agent on the box that isn't signed in, and without a terminal it prints the `machine auth` command and still succeeds. The command runs the agent CLI's own login on the box, attached to your terminal, so smith never sees, holds or moves what it produces: claude runs `claude auth login` and you paste back the code from your browser, and codex runs `codex login --device-auth`, which needs device auth enabled in your ChatGPT account.
+`machine setup` checks the agents declared in box and repo tools, counting each agent once. It offers login only for a recognised signed-out status. Decline the offer or run without a terminal and smith prints the command for later, such as `smith machine auth dev agy`. A missing login never fails setup. The command runs the agent CLI's own login on the box, attached to your terminal, so smith never sees, holds or moves what it produces: claude runs `claude auth login` and you paste back the code from your browser, and codex runs `codex login --device-auth`, which needs device auth enabled in your ChatGPT account.
 
-For Google Antigravity, `smith machine auth dev agy` runs `agy login --no-browser` on the box. Open the link in your browser and paste the code into agy's prompt. Smith reads `agy login --status` and reports a Google OAuth login with no known end date, a signed-out state or an unreadable status. It omits the account identifier from both status formats.
+For Google Antigravity, `smith machine auth dev agy` runs `agy login --no-browser` on the box. Open the link in your browser and paste the code directly into agy's prompt. The official CLI handles Google OAuth and stores the login on that box. Sign in separately on each box with your own individual entitlement. [Google Antigravity terms, sections 4 and 6](https://antigravity.google/terms/)
 
-- **Forms:** `smith machine auth <box> <agent>` always runs the login, over an existing one too. `smith machine auth <box>` shows each agent's sign-in and offers to sign in each one that isn't signed in, and runs no login when all are.
+Smith reads `agy login --status` without making a model request. A recognised Google OAuth login with exit 0 appears as `agy: signed in · no end date known` with no expiry warning. A recognised signed-out message with exit 1 appears as `agy: not signed in`. Unknown methods, contradictory exits and unavailable status commands give `agy: sign-in could not be read`. Both human and JSON status omit the account identifier.
+
+- **Forms:** `smith machine auth <box> <agent>` always runs the login, over an existing one too. `smith machine auth <box>` shows each agent's sign-in and offers login only for agents reporting signed out. It skips signed-in and unreadable states.
 - **Refusals:** an agent the box doesn't carry, and an agent with no login of its own (`pi`), are refused by name; `pi` takes a credential in the box `env`. A login that exits unsuccessfully exits non-zero.
 - **No terminal is a usage error.** `machine auth` hands your terminal to the login, so run it from one.
 - **A credential in the box `env` wins.** `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` takes precedence over the login, which smith warns of and still succeeds.
 
 `smith machine status` shows a line per agent, such as `claude: signed in · ends 2027-01-15`, and its JSON document has an `agents` section ([`smith help json`](../internal/cli/help_json.md) has the shape). The line is the agent CLI's own claim, not a test of the login.
 
-**Agent credentials are the alternative** to a login on the box. They are references smith knows nothing about: it places them and never checks them.
+**Agent credentials are the alternative** to a login on the box for agents that support them. They are references smith knows nothing about: it places them and never checks them.
 
 | Agent | Credential, and where it goes | How to get it |
 | --- | --- | --- |
