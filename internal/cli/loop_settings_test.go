@@ -11,7 +11,7 @@ func TestLoopListReportsAnUntouchedStarterAsClaudeWithItsOwnDefaults(t *testing.
 	gh := &fakeTracker{issues: map[string]string{"42": specJSON(43), "43": taskJSON(43, "CLOSED", "ready-for-agent")}}
 	w, _ := repoWith(t, gh, &idleAgent{}, "")
 	home := t.TempDir()
-	if _, _, code := runRepoInit(t, rootOf(t, w), rootOf(t, w), home); code != 0 {
+	if _, _, code := runRepoInit(t, rootOf(t, w), rootOf(t, w), home, "--agent", "claude"); code != 0 {
 		t.Fatalf("repo init exit %d", code)
 	}
 
@@ -130,7 +130,7 @@ func TestLoopRunWithNoModelGivesTheAgentNone(t *testing.T) {
 	claude := &recordingAgent{fakeAgent: fakeAgent{gh: gh}}
 	w, _ := repoWith(t, gh, claude, "")
 
-	_, _, code := runLoopRun(t, w, "42")
+	_, _, code := runLoopRun(t, w, "42", "--agent", "claude")
 
 	if code != 0 || len(claude.commands) != 1 || slices.Contains(claude.commands[0].Args, "--model") || slices.Contains(claude.commands[0].Args, "--effort") {
 		t.Errorf("exit %d, ran %v; want claude given no model and no effort", code, claude.commands)

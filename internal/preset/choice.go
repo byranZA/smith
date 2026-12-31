@@ -14,10 +14,6 @@ import (
 	"github.com/byranZA/smith/internal/tracker"
 )
 
-// DefaultName names the built-in default preset: the default agent, with the
-// model and effort left to the agent.
-const DefaultName = "default"
-
 // Flags are the run flags that choose a preset. A field left empty is unset.
 type Flags struct {
 	// Preset pins the run to one of the repo file's presets by name.
@@ -172,16 +168,19 @@ func (c Choice) WithoutReview() Choice {
 	return c
 }
 
-// Work returns the preset the work role runs on in this run.
+// Work returns the work preset, with an empty agent when none was chosen.
 func (c Choice) Work() Resolved { return c.work }
 
 // Task returns the preset task runs on in this run: the work preset when a
 // run flag pins it or task carries no preset: label, and otherwise the
 // preset its label names, under the effort flag when one is set. It refuses
 // a task carrying two preset: labels, or one naming a preset the repo file
-// does not define, unless the run is pinned.
+// does not define, unless the run is pinned. Work needs an agent.
 func (c Choice) Task(task tracker.Task) (Resolved, error) {
 	if c.pinned || len(task.Presets) == 0 {
+		if c.work.Agent.Value == "" {
+			return Resolved{}, fmt.Errorf("#%d needs a work agent: set roles.work to a preset in .smith/repo.yaml or pass --agent <name> or --preset <name>", task.Number)
+		}
 		return c.work, nil
 	}
 	if len(task.Presets) > 1 {
@@ -198,12 +197,11 @@ func (c Choice) Task(task tracker.Task) (Resolved, error) {
 	return r, nil
 }
 
-// Check refuses execution when one of its open tasks has a preset Task
-// refuses, so a run can stop before any agent runs. Closed tasks are not
-// checked.
+// Check validates the preset labels of open tasks and requires an agent for
+// each open agent task before launch. Task also checks interactive handoffs.
 func (c Choice) Check(execution tracker.Execution) error {
 	for _, task := range execution.Tasks {
-		if !task.Open {
+		if !task.Open || (task.For != tracker.Agent && len(task.Presets) == 0) {
 			continue
 		}
 		if _, err := c.Task(task); err != nil {
@@ -213,12 +211,12 @@ func (c Choice) Check(execution tracker.Execution) error {
 	return nil
 }
 
-// role resolves the preset the repo file points name at, or the built-in
-// default when it points it at none.
+// role resolves the preset the repo file points name at, or the zero value
+// when the role is unset.
 func role(file repofile.File, name string) (Resolved, error) {
 	preset, ok := file.Roles[name]
 	if !ok {
-		return builtin(), nil
+		return Resolved{}, nil
 	}
 	return named(file, preset, "role "+name, config.FromRepoFile)
 }
@@ -232,13 +230,6 @@ func named(file repofile.File, name, by string, origin config.Origin) (Resolved,
 	}
 	chosen := func(value string) config.Value { return config.Value{Value: value, Origin: origin} }
 	return Resolved{Name: name, Origin: origin, Agent: chosen(p.Agent), Model: chosen(p.Model), Effort: chosen(p.Effort)}, nil
-}
-
-// builtin is the built-in default preset: the default agent, with its model
-// and effort left to the agent.
-func builtin() Resolved {
-	fallback := func(value string) config.Value { return config.Value{Value: value, Origin: config.FromDefault} }
-	return Resolved{Name: DefaultName, Origin: config.FromDefault, Agent: fallback(agent.Default), Model: fallback(""), Effort: fallback("")}
 }
 
 // label is the preset: label that chooses the preset called name.

@@ -35,6 +35,60 @@ func countingBench(w loopWiring) (loopWiring, *int) {
 	return w, &benches
 }
 
+func TestLoopRunRequiresAnAgentForEveryOpenAgentTaskBeforeLaunch(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name  string
+		flags []string
+		task  string
+	}{
+		{"unlabelled after a valid label", nil, presetTask(44, "OPEN")},
+		{"effort alone", []string{"--effort", "high"}, presetTask(44, "OPEN")},
+		{"model pins over the label", []string{"--model", "opus"}, presetTask(44, "CLOSED")},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			gh := &fakeTracker{issues: map[string]string{
+				"42": specJSON(43, 44),
+				"43": presetTask(43, "OPEN", "deep"),
+				"44": tt.task,
+			}}
+			idle := &idleAgent{}
+			w, _ := repoWith(t, gh, idle, "presets:\n  deep: {agent: codex}\n")
+			w, benches := countingBench(w)
+			_, stderr, code := runLoopRun(t, w, "42", tt.flags...)
+			if code == 0 || !strings.Contains(stderr, "roles.work") || !strings.Contains(stderr, "--agent") || !strings.Contains(stderr, "--preset") || *benches != 0 || idle.runs != 0 {
+				t.Errorf("loop run %v exited %d, stderr %q, %d branches, %d launches, want agent guidance before setup", tt.flags, code, stderr, *benches, idle.runs)
+			}
+		})
+	}
+}
+
+func TestLoopRunUsesATaskLabelWithoutAWorkRole(t *testing.T) {
+	t.Parallel()
+	gh := &fakeTracker{issues: map[string]string{"42": specJSON(43), "43": presetTask(43, "OPEN", "deep")}}
+	launcher := &recordingAgent{fakeAgent: fakeAgent{gh: gh}}
+	w, _ := repoWith(t, gh, launcher, "presets:\n  deep: {agent: codex}\n")
+	w.lookPath = installedOnly("codex")
+
+	_, stderr, code := runLoopRun(t, w, "42", "--effort", "high")
+
+	if code != 0 || len(launcher.commands) != 1 || launcher.commands[0].Name != "codex" {
+		t.Errorf("loop run exited %d, stderr %q, commands %v, want one codex run", code, stderr, launcher.commands)
+	}
+}
+
+func TestLoopRunOnABoxRequiresAnAgentBeforeStartingASession(t *testing.T) {
+	tmux := &tmuxBox{}
+	w, _ := sessionLoop(t, readySpec(), tmux)
+
+	_, stderr, code := runLoopRun(t, w, "42", "--repo", "smith")
+
+	if code == 0 || !strings.Contains(stderr, "roles.work") || len(tmux.calls) != 0 {
+		t.Errorf("loop run --repo exited %d, stderr %q, tmux %q, want agent guidance before session setup", code, stderr, tmux.calls)
+	}
+}
+
 func TestLoopRunRefusesATasksPresetLabelsBeforeSettingUpTheWorkBranch(t *testing.T) {
 	for name, tc := range map[string]struct {
 		presets []string

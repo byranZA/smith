@@ -158,7 +158,7 @@ func TestLoopRunOffABoxWithStackBringsTheStackUpAndDown(t *testing.T) {
 	run := &recordingCommander{}
 	realStackOn(t, &w, stackFile, run)
 
-	stdout, stderr, code := runLoopRun(t, w, "80", "--stack")
+	stdout, stderr, code := runLoopRun(t, w, "80", "--agent", "claude", "--stack")
 
 	if code != 0 || !slices.Equal(run.ran(), []string{"stack up", "stack down"}) || !strings.Contains(stdout, "stack:  on (repo file)\n") {
 		t.Errorf("exit %d, ran %v, stdout %q, stderr %q; want 0, one up, one down and the stack line", code, run.ran(), stdout, stderr)
@@ -173,7 +173,7 @@ func TestLoopRunOnABoxWithStackChangesNothing(t *testing.T) {
 	run := &recordingCommander{}
 	realStackOn(t, &w, stackFile, run)
 
-	stdout, stderr, code := runLoopRun(t, w, "80", "--stack")
+	stdout, stderr, code := runLoopRun(t, w, "80", "--agent", "claude", "--stack")
 
 	if code != 0 || !slices.Equal(run.ran(), []string{"stack up", "stack down"}) || !strings.Contains(stdout, "stack:  on (repo file)\n") {
 		t.Errorf("exit %d, ran %v, stdout %q, stderr %q; want the same as without --stack", code, run.ran(), stdout, stderr)
@@ -188,7 +188,7 @@ func TestLoopRunOnABoxBringsTheDeclaredStackUpAndDown(t *testing.T) {
 	run := &recordingCommander{}
 	realStackOn(t, &w, stackFile, run)
 
-	stdout, stderr, code := runLoopRun(t, w, "80")
+	stdout, stderr, code := runLoopRun(t, w, "80", "--agent", "claude")
 
 	if code != 0 || !slices.Equal(run.ran(), []string{"stack up", "stack down"}) || !strings.Contains(stdout, "stack:  on (repo file)\n") {
 		t.Errorf("exit %d, ran %v, stdout %q, stderr %q; want 0, one up, one down and the stack line", code, run.ran(), stdout, stderr)
@@ -203,7 +203,7 @@ func TestLoopRunOffABoxRunsNoStack(t *testing.T) {
 	run := &recordingCommander{}
 	realStackOn(t, &w, stackFile, run)
 
-	stdout, stderr, code := runLoopRun(t, w, "80")
+	stdout, stderr, code := runLoopRun(t, w, "80", "--agent", "claude")
 
 	if code != 0 || len(run.ran()) != 0 || !strings.Contains(stdout, "stack:  off (--stack turns it on)\n") {
 		t.Errorf("exit %d, ran %v, stdout %q, stderr %q; want 0, no stack and the stack off line", code, run.ran(), stdout, stderr)
@@ -240,7 +240,7 @@ func TestLoopRunOffABoxWithoutStackRecoversNothing(t *testing.T) {
 	realStackOn(t, &w, stackFile, run)
 	leftBehind(t, &w)
 
-	_, stderr, code := runLoopRun(t, w, "80")
+	_, stderr, code := runLoopRun(t, w, "80", "--agent", "claude")
 
 	if code != 0 || len(run.ran()) != 0 {
 		t.Errorf("exit %d, ran %v, stderr %q; want 0 and no recovery", code, run.ran(), stderr)
@@ -256,7 +256,7 @@ func TestLoopRunOffABoxWithStackRecoversTheStackALeftBehindOnceEvenThoughTheRepo
 	realStackOn(t, &w, "push: true\n", run)
 	leftBehind(t, &w)
 
-	_, stderr, code := runLoopRun(t, w, "80", "--stack")
+	_, stderr, code := runLoopRun(t, w, "80", "--agent", "claude", "--stack")
 
 	if want := []string{"stack down"}; code != 0 || !slices.Equal(run.ran(), want) {
 		t.Errorf("exit %d, ran %v, stderr %q; want 0 and %v", code, run.ran(), stderr, want)
@@ -271,7 +271,7 @@ func TestLoopRunOnABoxWhoseCheckoutDeclaresNoStackRunsNoStackCommand(t *testing.
 	run := &recordingCommander{}
 	realStackOn(t, &w, "push: true\n", run)
 
-	_, stderr, code := runLoopRun(t, w, "80")
+	_, stderr, code := runLoopRun(t, w, "80", "--agent", "claude")
 
 	if code != 0 || len(run.ran()) != 0 {
 		t.Errorf("exit %d, ran %v, stderr %q; want 0 and no stack command", code, run.ran(), stderr)
@@ -330,7 +330,7 @@ func TestLoopRunRefusesAStackAnotherRunHoldsBeforeMarkingAnyTask(t *testing.T) {
 	realStackOn(t, &w, stackFile, noopCommander{})
 	leaseHeldBy(t, state, stack.Key("https://github.com/Acme/api", ""), "smith/9-other", t.TempDir())
 
-	_, stderr, code := runLoopRun(t, w, "80")
+	_, stderr, code := runLoopRun(t, w, "80", "--agent", "claude")
 
 	if code == 0 || !strings.Contains(stderr, "smith/9-other") {
 		t.Errorf("exit %d, stderr %q; want non-zero naming the holder's branch", code, stderr)
@@ -352,7 +352,7 @@ func TestLoopRunWithNoStackGoesOnBesideAHolder(t *testing.T) {
 	w.git = keyedGit{origin: "git@github.com:acme/api.git", next: w.git}
 	leaseHeldBy(t, state, stack.Key("git@github.com:acme/api.git", ""), "smith/9-other", t.TempDir())
 
-	_, stderr, code := runLoopRun(t, w, "80")
+	_, stderr, code := runLoopRun(t, w, "80", "--agent", "claude")
 
 	if code != 0 {
 		t.Errorf("exit %d, stderr %q; want a run with no stack to go on", code, stderr)
@@ -372,7 +372,7 @@ func TestLoopRunOnABoxWithARepoRefusesAHeldStackCreatingNothing(t *testing.T) {
 	}
 	leaseHeldBy(t, state, key, "smith/9-other", t.TempDir())
 
-	_, stderr, code := runLoopRun(t, w, "42", "--repo", "api")
+	_, stderr, code := runLoopRun(t, w, "42", "--agent", "claude", "--repo", "api")
 
 	_, statErr := os.Stat(filepath.Join(workspace, "api", "worktrees"))
 	if code == 0 || !strings.Contains(stderr, "smith/9-other") || len(tmux.calls) != 0 || !errors.Is(statErr, os.ErrNotExist) {

@@ -3,8 +3,10 @@ package repofile
 import (
 	"bytes"
 	_ "embed"
+	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"strconv"
 	"strings"
 	"text/template"
@@ -41,39 +43,41 @@ type Outcome struct {
 // Scaffold writes a commented starter repo file into repo, with one preset
 // filled from values and the work role on it, and the repo guide beside it.
 // Each is written only if absent, and the outcomes name the repo file then the
-// repo guide. It writes nothing when the starter would not load.
+// repo guide. A new file requires an agent and a valid starter.
 func Scaffold(repo Repo, values Preset) ([]Outcome, error) {
-	content, err := render(values)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := Parse(content); err != nil {
-		return nil, fmt.Errorf("scaffold repo file: %w", err)
-	}
-	files := []struct {
-		path    string
-		content []byte
-	}{{repo.Path(), content}, {repo.GuidePath(), guideFile}}
-	outcomes := make([]Outcome, 0, len(files))
-	for _, f := range files {
-		created, err := starter.WriteAbsent(f.path, f.content, dirMode, fileMode)
+	file := Outcome{Path: repo.Path()}
+	if values.Agent == "" {
+		_, err := os.Lstat(file.Path)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, fmt.Errorf("creating %s requires --agent: choose agy, claude, codex or pi", file.Path)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("check repo file %s: %w", file.Path, err)
+		}
+	} else {
+		content, err := render(values)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := Parse(content); err != nil {
+			return nil, fmt.Errorf("scaffold repo file: %w", err)
+		}
+		file.Created, err = starter.WriteAbsent(file.Path, content, dirMode, fileMode)
 		if err != nil {
 			return nil, fmt.Errorf("scaffold repo file: %w", err)
 		}
-		outcomes = append(outcomes, Outcome{Path: f.path, Created: created})
 	}
-	return outcomes, nil
+	guide := Outcome{Path: repo.GuidePath()}
+	created, err := starter.WriteAbsent(guide.Path, guideFile, dirMode, fileMode)
+	if err != nil {
+		return nil, fmt.Errorf("scaffold repo guide: %w", err)
+	}
+	guide.Created = created
+	return []Outcome{file, guide}, nil
 }
 
 // render returns a starter with one preset named for the selected agent.
 func render(values Preset) ([]byte, error) {
-	if values.Agent == "" {
-		values.Agent = agent.Default
-	}
-	data := struct {
-		Preset
-		Default string
-	}{values, agent.Default}
 	tmpl, err := template.New("starter").Funcs(template.FuncMap{
 		"scalar":                scalar,
 		"supportsBuiltinReview": supportsBuiltinReview,
@@ -82,7 +86,7 @@ func render(values Preset) ([]byte, error) {
 		return nil, fmt.Errorf("parse repo starter: %w", err)
 	}
 	var buf bytes.Buffer
-	if err := tmpl.Execute(&buf, data); err != nil {
+	if err := tmpl.Execute(&buf, values); err != nil {
 		return nil, fmt.Errorf("render repo starter: %w", err)
 	}
 	return buf.Bytes(), nil

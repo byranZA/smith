@@ -311,12 +311,16 @@ func lagWarning(branch string, lag workbench.Lag) string {
 
 // settingsReport renders each resolved setting with where it came from: the
 // work preset, by name or as a one-off, then its agent, model and effort,
-// naming an unset model or effort as the agent's own default. The triage
-// labels are reported only when the repo file sets one of them.
+// showing unset when there is no work agent. The triage labels are reported
+// only when the repo file sets one of them.
 func settingsReport(s loop.Settings) string {
 	var b strings.Builder
 	name := cmp.Or(s.Preset.Name, "one-off")
-	fmt.Fprintf(&b, "%-7s %s\n", "preset:", config.Value{Value: name, Origin: s.Preset.Origin})
+	if s.Preset.Agent.Value == "" {
+		b.WriteString("preset: unset\n")
+	} else {
+		fmt.Fprintf(&b, "%-7s %s\n", "preset:", config.Value{Value: name, Origin: s.Preset.Origin})
+	}
 	for _, setting := range []struct {
 		name  string
 		value config.Value
@@ -333,6 +337,10 @@ func settingsReport(s loop.Settings) string {
 			if s.StackDeclared {
 				fmt.Fprintf(&b, "%-7s off (--stack turns it on)\n", "stack:")
 			}
+			continue
+		}
+		if setting.value.Origin == "" {
+			fmt.Fprintf(&b, "%-7s unset\n", setting.name+":")
 			continue
 		}
 		if setting.value.Value == "" {
@@ -421,6 +429,11 @@ with it. --interactive hands the next task alone to an agent attached to this
 terminal. Run here in the foreground, it exits 0 only when the execution is
 complete, or the interactive run's task was closed.
 
+Choose an agent with --agent or a repo preset with --preset. Otherwise each
+task uses its preset:<name> label, then roles.work in .smith/repo.yaml.
+--model pins the run to the work preset. --effort keeps task labels in effect.
+Every task for an agent needs a choice before any agent starts.
+
 On a box, --repo starts the run as a loop-driven session in that repo and
 returns once the session is live: exit 0 then means the session started, not
 that any task was worked. A leading box relays the run over ssh to the smith
@@ -428,7 +441,7 @@ installed on that box, which exits with its own code, so a relayed run that
 starts its session exits 0 the same way. A box running another version of
 smith refuses the relay, which exits 6 unless the box is converged and the run
 started again.`, "With nobody at the terminal, --interactive refuses at once, naming the run without it.", skewHelp) + "\n\n" + exits(0, 1, 6),
-		Example: `  smith loop run 42
+		Example: `  smith loop run 42 --agent claude
   smith loop run 42 --interactive
   smith loop run devbox 42 --repo api`,
 		Args: cobra.RangeArgs(1, 2),
@@ -495,7 +508,7 @@ started again.`, "With nobody at the terminal, --interactive refuses at once, na
 	}
 	cmd.Flags().StringVar(&flags.Preset.Preset, "preset", "", "the repo file's preset to hand every task to, over the work preset")
 	cmd.Flags().StringVar(&flags.Preset.Agent, "agent", "", "the agent to hand each task to, in a one-off preset that takes its model from --model alone")
-	cmd.Flags().StringVar(&flags.Preset.Model, "model", "", "the model the agent runs, over the work preset's")
+	cmd.Flags().StringVar(&flags.Preset.Model, "model", "", "the model the agent runs, pinning the run to the work preset unless paired with --agent")
 	cmd.Flags().StringVar(&flags.Preset.Effort, "effort", "", "how hard the agent thinks (low, medium, high), over the preset's")
 	cmd.Flags().BoolVar(&flags.NoReview, "no-review", false, "skip the review of a complete execution for this run, leaving it unmarked so a later run reviews it")
 	cmd.Flags().IntVar(&limits.MaxIterations, "max-iterations", limits.MaxIterations, "most agent runs the loop makes in all (default: no cap; 0 is no cap)")
@@ -775,7 +788,8 @@ func newLoopListCmd(w loopWiring) *cobra.Command {
 force, the next task "smith loop run" would hand an agent, and what remains of
 the execution. It also names the work branch and the base branch a run would
 use, derived as "smith loop run" derives them, and creates neither. It changes
-nothing, and exits 0 once the issue is read, whatever it holds.
+nothing, and exits 0 once the issue is read, whatever it holds. With no work
+preset it reports the agent as unset.
 
 ` + exits(0, 1),
 		Example: `  smith loop list 42

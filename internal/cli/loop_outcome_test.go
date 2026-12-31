@@ -13,7 +13,7 @@ func loopSession(t *testing.T) (*tmuxBox, boxResolver, string) {
 	t.Helper()
 	tmux := &tmuxBox{}
 	w, workspace := sessionLoop(t, readySpec(), tmux)
-	if _, stderr, code := runLoopRun(t, w, "42", "--repo", "smith"); code != 0 {
+	if _, stderr, code := runLoopRun(t, w, "42", "--agent", "claude", "--repo", "smith"); code != 0 {
 		t.Fatalf("loop run --repo exit %d, stderr %q; want 0", code, stderr)
 	}
 	return tmux, resolvedBox(workspace, "smith"), filepath.Join(workspace, "smith", "worktrees", "smith-42-the-loop")
@@ -39,7 +39,7 @@ func TestALoopRunAsASessionsRootProcessRecordsItsOutcomeForSessionList(t *testin
 	tmux, resolve, dir := loopSession(t)
 	gh := readySpec()
 	w := inRepo(t, loopWiring{gh: gh, launcher: &fakeAgent{gh: gh}, lookPath: onPath, git: connection.System(), workdir: func() (string, error) { return dir, nil }})
-	if _, stderr, code := runLoopRun(t, w, "42", "--branch=smith/42-the-loop", "--in-session"); code != 0 {
+	if _, stderr, code := runLoopRun(t, w, "42", "--agent", "claude", "--branch=smith/42-the-loop", "--in-session"); code != 0 {
 		t.Fatalf("loop run --in-session exit %d, stderr %q; want 0", code, stderr)
 	}
 	stopSession(t, resolve, tmux, "smith-smith-42-the-loop")

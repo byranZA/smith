@@ -2,7 +2,9 @@
 
 > Amends [ADR-0012](./0012-the-repo-file.md), which gave the repo file one flat `agent`, `model` and `effort`, each overridable on its own.
 >
-> **Amended by [ADR-0025](./0025-the-loop-files-the-reviews-findings.md).** `review` is a second role, off until the repo file names a preset for it. A task's `preset:` label never chooses it, and a pinning run flag (`--preset`, `--agent` or `--model`) pins it with the rest of the run; `--effort` applies to it too.
+> **Amended by [ADR-0025](./0025-the-loop-files-the-reviews-findings.md).** `review` is a second role, off until the repo file names a preset for it. A task's `preset:` label never chooses it, and `--preset` and `--agent` pin it with the rest of the run. `--model` alone overrides its model and `--effort` applies to it too.
+
+> **Amended by [#865](https://github.com/byranZA/smith/issues/865).** The work agent needs an explicit choice. `smith repo init` requires `--agent` for a new repo file. The loop can list an unset work role and resolve a task's label without that role. A run stops before launch if any task meant for an agent lacks a choice.
 
 ## Context
 
@@ -24,11 +26,11 @@ roles:
 
 - **The repo defines presets, and smith defines roles.** A repo may define any number of presets under any names. A role is a job smith hands an agent, and smith's code decides when each one runs, so a repo only says which preset a role uses. `work` is the only role today, and the interactive loop uses it too, because being attached to a terminal is a way of running a role, not a role of its own.
 - **A task names a preset with a `preset:<name>` label.** The task's author knows whether it is hard, and the label is visible and easy to change in the tracker. A task names a preset and nothing else, so a model string never sits unvalidated in an issue. Today the label overrides the `work` role only. Whether it also applies to `review` is decided when `review` exists.
-- **Precedence is run flag > task's preset > role's preset > built-in default.** The flag wins so that an operator can move a whole run elsewhere, for example when one agent is down. The built-in default is `{agent: claude}` with model and effort unset. It applies when the repo file sets no preset for `work`, even if it defines presets for tasks to name.
+- **Precedence is run flag > task's preset > role's preset.** The flag wins so that an operator can move a whole run elsewhere, for example when one agent is down. Without a work role, each task needs a preset label or a run-wide choice of agent or preset. This keeps the operator in control of which CLI gets access to the worktree.
 - **Flags:**
   - `--preset <name>` picks one of the repo file's presets.
   - `--agent X [--model Y]` builds a one-off preset that never inherits the repo file's model.
-  - `--model` alone replaces the model of the agent the run would otherwise use.
+  - `--model` alone replaces the model of the work preset and pins work to it. The review keeps its own agent and takes the model override.
   - `--effort` overrides the effort of any of these.
   - Any of `--preset`, `--agent` or `--model` pins the whole run to one preset, over every task's label, so a run-wide model never reaches a task on another agent. `--effort` alone keeps each task's preset and changes only its effort, because effort carries across agents.
 - **A task's preset that cannot be resolved stops the run before any agent runs.** The loop checks every task's labels when it reads the execution, as it does with a tracker it cannot reach, and stops on a preset the repo file does not define or a task carrying two. Either is a configuration error, not a task failure, so the task is not skipped to a human.

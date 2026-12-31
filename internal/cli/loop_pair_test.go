@@ -18,9 +18,9 @@ func TestLoopRunInteractivePairsOnANamedHumanTaskAndPushesItOnceClosed(t *testin
 	w, _ := repoWith(t, gh, claude, "")
 	w.pusher = origin.at
 
-	stdout, stderr, code := runLoopRun(t, w, "80", "--interactive")
+	stdout, stderr, code := runLoopRun(t, w, "80", "--agent", "claude", "--interactive")
 
-	want := defaultSettings + "task #80 closed\n" + "work branch: smith/80-task-80\n"
+	want := claudeSettings + "task #80 closed\n" + "work branch: smith/80-task-80\n"
 	pushed := []string{"smith/80-task-80 from " + rootOf(t, w)}
 	attached := len(claude.commands) == 1 && claude.commands[0].Attached
 	if code != 0 || !slices.Equal(claude.handed, []string{"80"}) || !attached || stdout != want || !slices.Equal(origin.pushed, pushed) {
@@ -33,9 +33,9 @@ func TestLoopRunInteractiveLeavesANamedHumanTaskLeftOpenToTheHuman(t *testing.T)
 	gh := &fakeTracker{issues: map[string]string{"80": taskJSON(80, "OPEN", "ready-for-human")}}
 	idle := &idleAgent{}
 
-	stdout, _, code := runLoopRun(t, loopWiring{gh: gh, launcher: idle, lookPath: onPath}, "80", "--interactive")
+	stdout, _, code := runLoopRun(t, loopWiring{gh: gh, launcher: idle, lookPath: onPath}, "80", "--agent", "claude", "--interactive")
 
-	if code != 1 || idle.runs != 1 || stdout != defaultSettings+"task #80 still open\n"+"work branch: smith/80-task-80\n" {
+	if code != 1 || idle.runs != 1 || stdout != claudeSettings+"task #80 still open\n"+"work branch: smith/80-task-80\n" {
 		t.Errorf("exit %d after %d agent runs, stdout %q; want 1 after 1 run, reporting #80 still open", code, idle.runs, stdout)
 	}
 }
@@ -51,7 +51,7 @@ func TestLoopRunInteractivePairsOnAChildHumanTaskOnItsParentsWorkBranch(t *testi
 		return fakeBench(ctx, dir, req)
 	}
 
-	_, stderr, code := runLoopRun(t, loopWiring{gh: gh, launcher: claude, lookPath: onPath, bench: recording}, "44", "--interactive")
+	_, stderr, code := runLoopRun(t, loopWiring{gh: gh, launcher: claude, lookPath: onPath, bench: recording}, "44", "--agent", "claude", "--interactive")
 
 	wantRequests := []workbench.Request{{Number: 42, Title: "Spec: the loop"}}
 	if code != 0 || !slices.Equal(claude.handed, []string{"44"}) || !slices.Equal(requests, wantRequests) {

@@ -31,10 +31,6 @@ func fromLabel(value string) config.Value {
 	return config.Value{Value: value, Origin: config.FromTaskLabel}
 }
 
-func fromDefault(value string) config.Value {
-	return config.Value{Value: value, Origin: config.FromDefault}
-}
-
 func TestChooseResolvesTheWorkPreset(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -49,13 +45,13 @@ func TestChooseResolvesTheWorkPreset(t *testing.T) {
 			want: preset.Resolved{Name: "opus", Origin: config.FromRepoFile, Agent: fromFile("claude"), Model: fromFile("opus"), Effort: fromFile("medium")},
 		},
 		{
-			name: "no repo file falls back to claude alone",
-			want: preset.Resolved{Name: "default", Origin: config.FromDefault, Agent: fromDefault("claude"), Model: fromDefault(""), Effort: fromDefault("")},
+			name: "no repo file leaves work unset",
+			want: preset.Resolved{},
 		},
 		{
-			name: "presets without a work role fall back to claude alone",
+			name: "presets without a work role leave work unset",
 			file: repofile.File{Presets: repoFile.Presets},
-			want: preset.Resolved{Name: "default", Origin: config.FromDefault, Agent: fromDefault("claude"), Model: fromDefault(""), Effort: fromDefault("")},
+			want: preset.Resolved{},
 		},
 		{
 			name: "a preset need not set a model or effort",
@@ -81,9 +77,9 @@ func TestChooseResolvesTheWorkPreset(t *testing.T) {
 			want:  preset.Resolved{Name: "opus", Origin: config.FromRepoFile, Agent: fromFile("claude"), Model: fromFlag("sonnet"), Effort: fromFile("medium")},
 		},
 		{
-			name:  "the model flag alone keeps the default's agent",
+			name:  "the model flag alone leaves the agent unset",
 			flags: preset.Flags{Model: "sonnet"},
-			want:  preset.Resolved{Name: "default", Origin: config.FromDefault, Agent: fromDefault("claude"), Model: fromFlag("sonnet"), Effort: fromDefault("")},
+			want:  preset.Resolved{Model: fromFlag("sonnet")},
 		},
 		{
 			name:  "the effort flag changes only the work preset's effort",
@@ -313,6 +309,21 @@ func TestChoiceCheckRefusesAnOpenTaskWhosePresetDoesNotResolve(t *testing.T) {
 	var undefined *preset.UndefinedError
 	if !errors.As(err, &undefined) || *undefined != (preset.UndefinedError{Name: "missing", By: "#3's label preset:missing"}) {
 		t.Errorf("Check(%+v) error = %v, want #3's label naming undefined preset missing", execution, err)
+	}
+}
+
+func TestChoiceCheckAllowsPendingTasksWithoutAnAgent(t *testing.T) {
+	t.Parallel()
+	choice, err := preset.Choose(repofile.File{}, preset.Flags{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	execution := tracker.Execution{Number: 1, Tasks: []tracker.Task{
+		{Number: 2, Open: true, For: tracker.Human},
+		{Number: 3, Open: true, For: tracker.Nobody},
+	}}
+	if err := choice.Check(execution); err != nil {
+		t.Errorf("Check(%+v) error = %v, want none", execution, err)
 	}
 }
 

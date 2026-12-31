@@ -69,7 +69,7 @@ func TestLoopRunWorksATaskOfANonBareCloneInTheStateHome(t *testing.T) {
 		workdir:  func() (string, error) { return clone, nil },
 	}
 
-	_, stderr, code := runLoopRun(t, w, "42")
+	_, stderr, code := runLoopRun(t, w, "42", "--agent", "claude")
 
 	want := filepath.Join(xdg, "smith", "worktrees") + string(filepath.Separator)
 	if code != 0 || len(claude.commands) != 1 || !strings.HasPrefix(claude.commands[0].Dir, want) {
@@ -103,7 +103,7 @@ func TestLoopRunLandsEachTaskOnANewWorkBranchAndPushesItLeavingTheCheckoutAlone(
 		workdir:  func() (string, error) { return clone, nil },
 	}
 
-	stdout, stderr, code := runLoopRun(t, w, "42")
+	stdout, stderr, code := runLoopRun(t, w, "42", "--agent", "claude")
 
 	if code != 0 || !strings.HasSuffix(stdout, workBranch) {
 		t.Fatalf("exit %d, stdout %q, stderr %q; want 0 and the work branch named", code, stdout, stderr)
@@ -144,7 +144,7 @@ func TestLoopRunInteractiveWorksTheTaskInAWorktreeThenLandsAndPushesItLeavingThe
 		workdir:  func() (string, error) { return clone, nil },
 	}
 
-	stdout, stderr, code := runLoopRun(t, w, "42", "--interactive")
+	stdout, stderr, code := runLoopRun(t, w, "42", "--agent", "claude", "--interactive")
 
 	if code != 0 || !strings.HasSuffix(stdout, "task #43 closed\n"+workBranch) {
 		t.Fatalf("exit %d, stdout %q, stderr %q; want 0 with #43 closed and the work branch named", code, stdout, stderr)

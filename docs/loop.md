@@ -8,7 +8,7 @@ smith loop run  [<box>] <issue> [--preset <name> | --agent <name> [--model <name
                         [--max-iterations <n>] [--max-attempts <n>] [--interactive] [--no-push] [--no-review] [--stack]
                         [--branch <name>] [--base <branch>] [--repo <name>]
 smith loop prompt [work|review]
-smith repo init [--agent <name>] [--model <name>] [--effort low|medium|high]
+smith repo init --agent <name> [--model <name>] [--effort low|medium|high]
 ```
 
 `loop list` and `loop run` work in the repo they are invoked from, which must be a checkout with a working tree, because they read the repo file and prompt from it. Run from a bare clone, either stops, saying the directory is a bare repo. Run the verb from a checkout of that repo instead, or, on a box, use `loop run --repo`, which starts the run in a worktree of its own (see [On a box](#on-a-box---repo)). `loop prompt` reads no repo and runs anywhere. No agent works in your checkout, though: `run` works each task in a worktree of its own, off the work branch (see [The work branch](#the-work-branch)), and leaves the branch you stand on and its uncommitted changes alone. It never commits itself. The prompt asks the agent to commit, so a failed attempt's changes are still in its task worktree for the next attempt. After each task the agent closes, the loop brings its commits onto the work branch and pushes that to `origin` (see [Pushing](#pushing)), so closed work never exists on one machine only.
@@ -50,7 +50,7 @@ next: #253 Loop: smith runs its own loop — .smith/ config, prompt and docs
   closed: #245, #246, #247
 ```
 
-Each setting names where its value came from. The first line is the preset the work role runs on (see [Presets and roles](#presets-and-roles)): its name, or `one-off` for a preset built from `--agent`, then its agent, model and effort, each with its own origin, so a `--model` or `--effort` flag shows against the preset it changed. A task whose `preset:` label chooses a preset of its own shows it after its number, beside any open blockers, as `#254 (by #253; preset deep)`; a task without one shows none. A kind of task with nothing in it is left out.
+With no `roles.work`, `list` shows `agent:  unset` and still lists the tasks and their preset labels. Each configured setting names where its value came from. The first line is the preset the work role runs on (see [Presets and roles](#presets-and-roles)): its name, or `one-off` for a preset built from `--agent`, then its agent, model and effort, each with its own origin, so a `--model` or `--effort` flag shows against the preset it changed. A task whose `preset:` label chooses a preset of its own shows it after its number, beside any open blockers, as `#254 (by #253; preset deep)`; a task without one shows none. A kind of task with nothing in it is left out.
 
 The `branch:` line is the work branch a `loop run` of the issue would use, and `base:` the branch it would cut a new work branch from. Both are derived as `run` derives them (see [The work branch](#the-work-branch)): `smith/<n>-<slug>` from the issue, or the existing branch of that number, unless `--branch` names one, and origin's default branch unless `--base` names one. A task of a spec shows its spec's work branch. `list` only reads: it creates no branch, locally or on origin, so an agent can ask where a spec's work will land before committing to it.
 
@@ -107,7 +107,7 @@ A repo turns the review on by setting the `review` role in its [repo file](#pres
 
 An unattended run reviews when `roles.review` is set, every task is closed, and the issue is not labelled `smith:reviewed`. So it reviews once, after the run has worked the last task, and a run on a spec whose tasks were all closed earlier only reviews. It does not review a spec with a task left for a human, blocked or skipped, a child task run on its own (its spec's run reviews the whole branch), or an `--interactive` run. A task with no parent reviews as a spec of its own. A child task run on its own that leaves its spec with every task closed and unreviewed ends its report with a `hint:` line saying `smith loop run <spec>` reviews it; there is none while the spec has open tasks, once it is reviewed, or with `roles.review` unset. A standalone task is reviewed on its own work branch and its review files tasks as its sub-issues; the run then reads it as a spec of the same number on the same branch and works those tasks, and the task's own issue stays closed throughout.
 
-The review runs one agent, on the preset `roles.review` names; a task's `preset:` label never chooses it. Any of `--preset`, `--agent` or `--model` pins the review with the rest of the run, to the preset the work role would run on under those flags; `--effort` alone changes only the review's effort and keeps its preset. The flags never turn the review on: that is `roles.review`.
+The review runs one agent, on the preset `roles.review` names; a task's `preset:` label never chooses it. `--preset` and `--agent` select the same preset for work and review. `--model` alone changes the model of the review preset and keeps its agent. `--effort` overrides the review effort too. The flags never turn the review on: that is `roles.review`.
 
 `--no-review` skips the review for one run. The run reviews nothing and leaves no mark, so a later run reviews; it ends `complete`, and its report says `not reviewed: `--no-review``. On a complete, unreviewed execution it has nothing to do and ends `complete`. It is refused with `--interactive` before anything is read, and a start-up check of the review's agent is skipped with it. The agent works in the recycled worktree, prepared like a task's, checked out detached at the work branch's tip with no task branch, so it has nothing to land. It is handed the [review prompt](#the-review-prompt) with the spec's number and title, the merge-base of the work branch and the base branch as a commit, and the absolute path of the findings file. It never commits or changes the tracker.
 
@@ -191,7 +191,7 @@ An **agent adapter** is smith's built-in knowledge of one coding-agent CLI. The 
 | agent | unattended run | effort becomes |
 | --- | --- | --- |
 | `agy` (Google Antigravity) | `agy --no-server --dangerously-skip-permissions --print <prompt>` | `--effort` |
-| `claude` (default) | `claude --permission-mode auto --print <prompt>` | `--effort` |
+| `claude` | `claude --permission-mode auto --print <prompt>` | `--effort` |
 | `codex` | `codex exec --yolo <prompt>` | `--config model_reasoning_effort=…` |
 | `pi` | `pi --print <prompt>` | `--thinking` |
 
@@ -236,13 +236,13 @@ labels:
   spec: spec
 ```
 
-`smith repo init` writes a commented starter and the repo guide, `.smith/README.md`, a short note that tells a coding agent working the repo that smith drives it. It reports each file as `created <path>`. The starter defines one preset, named for its agent, and points the work role at it: `--agent`, `--model` and `--effort` fill that preset in, and without them it is `claude` with the agent's own model and effort. `smith repo init --agent codex --model gpt-6.1-sol --effort high` writes `presets: {codex: {agent: codex, model: gpt-6.1-sol, effort: high}}` and `roles: {work: codex}`. A starter that would not load, such as one for an unknown agent, is refused and nothing is written. It never overwrites an existing file: it reports `left alone <path>` instead, and writes the other, so running it again in a repo that has a repo file adds the repo guide. It then offers to add one line, pointing at the repo guide, to the repo's agent instruction files, with one [y/N] question naming the files it will touch: `AGENTS.md` alone, a `CLAUDE.md` alone (at the root or in `.claude/`), both when the `CLAUDE.md` has no line that is exactly `@AGENTS.md` or `@./AGENTS.md`, and a new `AGENTS.md` when there is none. A file that already mentions `.smith/README.md` is skipped, and when every file is, nothing is asked. Answering no, or running with nobody at the terminal, changes no file and prints the line and `smith repo init --yes`, which adds it; `--yes` answers yes. Outside a git repo it refuses: `must be run inside a git repo`. In a bare clone it refuses too, saying the directory is a bare repo.
+`smith repo init` writes a commented starter and the repo guide, `.smith/README.md`, a short note that tells a coding agent working the repo that smith drives it. It reports each file as `created <path>`. Creating a repo file requires `--agent`. Without it, smith stops before writing anything. The starter defines one preset named for the chosen agent and points the work role at it. Both `--model` and `--effort` are optional. `smith repo init --agent codex --model gpt-6.1-sol --effort high` writes `presets: {codex: {agent: codex, model: gpt-6.1-sol, effort: high}}` and `roles: {work: codex}`. A starter that would not load, such as one for an unknown agent, is refused and nothing is written. It never overwrites an existing file: it reports `left alone <path>` instead, and writes the other, so running it again without `--agent` in a repo that has a repo file adds the repo guide. It then offers to add one line, pointing at the repo guide, to the repo's agent instruction files, with one [y/N] question naming the files it will touch: `AGENTS.md` alone, a `CLAUDE.md` alone (at the root or in `.claude/`), both when the `CLAUDE.md` has no line that is exactly `@AGENTS.md` or `@./AGENTS.md`, and a new `AGENTS.md` when there is none. A file that already mentions `.smith/README.md` is skipped, and when every file is, nothing is asked. Answering no, or running with nobody at the terminal, changes no file and prints the line and `smith repo init --yes`, which adds it; `--yes` answers yes. Outside a git repo it refuses: `must be run inside a git repo`. In a bare clone it refuses too, saying the directory is a bare repo.
 
-Each setting resolves most specific first:
+Settings such as push and the triage labels resolve most specific first. [Presets and roles](#presets-and-roles) explains how smith chooses an agent.
 
 1. A flag on `smith loop run`, for that run only.
 2. The repo file.
-3. The built-in default: the `default` preset, which is `claude` with the agent's own model and effort, push on, and the triage labels shown above.
+3. The built-in defaults, including push on and the triage labels shown above.
 
 The cap has a flag, `--max-iterations`, over the repo file's `limits.agent_runs`, and `--max-iterations 0` lifts a repo file's cap for one run. The triage labels and the prepare command have no flags: they are set in the repo file or left to their defaults.
 
@@ -252,7 +252,16 @@ The file is validated strictly: an unknown key is refused with its line, and so 
 
 A **preset** is a named agent, model and effort, chosen whole, so a model never outlives the agent it belongs to. A repo defines as many presets as it likes under `presets:`, each with an `agent` and, optionally, a `model` and `effort`. One that leaves out its model or effort leaves it to the agent's own default.
 
-A **role** is a job smith hands an agent. smith defines the roles, and `roles:` says which preset each one runs on. `work` works every task, unattended or with `--interactive`. `review` reviews the whole work branch once, after the last task closes, and is off unless the file sets it (see [the review](#the-review)). With no `work` role, or no repo file, tasks run on the built-in `default` preset: `claude` with no model and no effort, even when the file defines presets.
+A **role** is a job smith hands an agent. smith defines the roles, and `roles:` says which preset each one runs on. `work` works every task, unattended or with `--interactive`. `review` reviews the whole work branch once, after the last task closes, and is off unless the file sets it (see [the review](#the-review)). The repo file is optional. Each task that needs an agent must resolve one from a run flag, its label or `roles.work`.
+
+**Keeping Claude after upgrading.** If you relied on the implicit Claude choice, pass `--agent claude` for one run or use `smith repo init --agent claude` to create a repo file. In an existing file, add a Claude preset and point `roles.work` at it, or use an existing Claude preset. Merge these keys into your existing maps.
+
+```yaml
+presets:
+  claude: {agent: claude}
+roles:
+  work: claude
+```
 
 In the example above, `preset:agy` selects Antigravity for one task. Set `work: agy` under `roles` to use it for all tasks by default, or add `review: agy` to enable review with it. `smith loop run dev 42 --repo app --agent agy` selects agy for every task and any enabled review, using agy's own model and effort defaults.
 
@@ -276,9 +285,10 @@ A task can run on a preset of its own: a `preset:<name>` label on its issue, suc
 1. `--preset`, `--agent` or `--model`, which pin every task of the run to one preset, over any label.
 2. The task's `preset:` label.
 3. The work role's preset.
-4. The built-in `default` preset.
 
-`--effort` alone pins nothing: each task keeps its own preset and runs at that effort. Straight after reading the spec, before any worktree is opened or agent started, the run checks each open task's label, and stops as `failed` on a task naming a preset the repo file does not define (`#N's label preset:missing names preset "missing", which the repo file does not define`) or carrying two labels (`#N carries the labels preset:opus and preset:codex: a task runs on one preset`). Closed tasks are not checked, and a run pinned by a flag checks no labels at all. `--interactive` honours the label the same way. Whether an agent is installed is checked up front only for the work preset's agent, so a labelled task whose agent is missing stops the run as `agent broken` when it is handed out.
+With no `roles.work`, a task can still run on its label. `--effort` alone keeps each task's preset and changes its effort. `--model` alone pins the run to the work preset, so it requires `roles.work` when tasks need an agent. Neither flag supplies an agent.
+
+Local and box runs check every open task meant for an agent before starting any agent. If one lacks an agent, set `roles.work` or pass `--agent` or `--preset` to the run. Straight after reading the spec, before any worktree is opened or agent started, the run checks each open task's label, and stops as `failed` on a task naming a preset the repo file does not define (`#N's label preset:missing names preset "missing", which the repo file does not define`) or carrying two labels (`#N carries the labels preset:opus and preset:codex: a task runs on one preset`). Closed tasks are not checked, and a run pinned by a flag checks no labels at all. `--interactive` honours the label the same way. The run checks that the agents it may use are installed before starting.
 
 An unknown `--agent`, an `--effort` off the scale, and a `--preset` the repo file does not define are refused, naming the flag. `--preset` beside `--agent` or `--model` is refused too, since a preset already names its agent and model. The [presets ADR](./adr/0022-presets-and-roles.md) has the reasoning.
 

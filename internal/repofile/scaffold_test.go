@@ -52,14 +52,14 @@ func TestScaffoldWritesTheStarterAtTheRepoRoot(t *testing.T) {
 	root := t.TempDir()
 	repo := locate(t, root)
 
-	outcomes := scaffold(t, repo, repofile.Preset{})
+	outcomes := scaffold(t, repo, repofile.Preset{Agent: "claude"})
 
 	want := []repofile.Outcome{
 		{Path: filepath.Join(root, ".smith", "repo.yaml"), Created: true},
 		{Path: filepath.Join(root, ".smith", "README.md"), Created: true},
 	}
 	if !reflect.DeepEqual(outcomes, want) {
-		t.Errorf("Scaffold(%q, %+v) = %+v, want %+v", repo.Path(), repofile.Preset{}, outcomes, want)
+		t.Errorf("Scaffold(%q, %+v) = %+v, want %+v", repo.Path(), repofile.Preset{Agent: "claude"}, outcomes, want)
 	}
 }
 
@@ -69,7 +69,7 @@ func TestScaffoldWritesOnlyTheRepoGuideBesideAnExistingRepoFile(t *testing.T) {
 	repo := locate(t, root)
 	writeSmithFile(t, repo.Path(), "push: false\n")
 
-	outcomes := scaffold(t, repo, repofile.Preset{})
+	outcomes := scaffold(t, repo, repofile.Preset{Agent: "claude"})
 
 	want := []repofile.Outcome{
 		{Path: filepath.Join(root, ".smith", "repo.yaml"), Created: false},
@@ -90,7 +90,7 @@ func TestScaffoldNeverOverwritesAnExistingRepoGuide(t *testing.T) {
 	guide := filepath.Join(root, ".smith", "README.md")
 	writeSmithFile(t, guide, "my own notes\n")
 
-	outcomes := scaffold(t, repo, repofile.Preset{})
+	outcomes := scaffold(t, repo, repofile.Preset{Agent: "claude"})
 
 	if got := outcomes[1]; got.Path != guide || got.Created {
 		t.Errorf("guide outcome = %+v, want %s left alone", got, guide)
@@ -103,7 +103,7 @@ func TestScaffoldNeverOverwritesAnExistingRepoGuide(t *testing.T) {
 func TestTheRepoGuidePointsAtTheAgentGuideAndTheWorkBranch(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	scaffold(t, locate(t, root), repofile.Preset{})
+	scaffold(t, locate(t, root), repofile.Preset{Agent: "claude"})
 
 	data, err := os.ReadFile(filepath.Join(root, ".smith", "README.md"))
 	if err != nil {
@@ -119,7 +119,7 @@ func TestTheRepoGuidePointsAtTheAgentGuideAndTheWorkBranch(t *testing.T) {
 func TestTheRepoGuideQualifiesTheStackGuaranteeOffABox(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	scaffold(t, locate(t, root), repofile.Preset{})
+	scaffold(t, locate(t, root), repofile.Preset{Agent: "claude"})
 
 	data, err := os.ReadFile(filepath.Join(root, ".smith", "README.md"))
 	if err != nil {
@@ -142,10 +142,10 @@ func writeSmithFile(t *testing.T, path, content string) {
 	}
 }
 
-func TestTheUneditedStarterRunsTheWorkRoleOnClaudeAlone(t *testing.T) {
+func TestTheClaudeStarterRunsTheWorkRoleOnClaudeAlone(t *testing.T) {
 	t.Parallel()
 	repo := locate(t, t.TempDir())
-	scaffold(t, repo, repofile.Preset{})
+	scaffold(t, repo, repofile.Preset{Agent: "claude"})
 
 	want := repofile.File{Presets: map[string]repofile.Preset{"claude": {Agent: "claude"}}, Roles: map[string]string{"work": "claude"}}
 	if got := readRepoFile(t, repo); !reflect.DeepEqual(got, want) {
@@ -173,7 +173,6 @@ func TestStarterExamplesLoadForTheSelectedAgent(t *testing.T) {
 		name, agent, preset string
 		roles               map[string]string
 	}{
-		{"default", "", "claude", map[string]string{"work": "claude", "review": "claude"}},
 		{"claude", "claude", "claude", map[string]string{"work": "claude", "review": "claude"}},
 		{"agy", "agy", "agy", map[string]string{"work": "agy", "review": "agy"}},
 		{"codex", "codex", "codex", map[string]string{"work": "codex", "review": "codex"}},
@@ -228,7 +227,7 @@ func TestScaffoldFillsInThePresetGiven(t *testing.T) {
 func TestScaffoldFillsInOnlyTheValuesGiven(t *testing.T) {
 	t.Parallel()
 	repo := locate(t, t.TempDir())
-	scaffold(t, repo, repofile.Preset{Model: "anthropic/some: model"})
+	scaffold(t, repo, repofile.Preset{Agent: "claude", Model: "anthropic/some: model"})
 
 	want := repofile.File{
 		Presets: map[string]repofile.Preset{"claude": {Agent: "claude", Model: "anthropic/some: model"}},
@@ -280,7 +279,7 @@ func TestScaffoldLeavesAnExistingRepoFileAlone(t *testing.T) {
 func TestScaffoldWritesNoPrompt(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	scaffold(t, locate(t, root), repofile.Preset{})
+	scaffold(t, locate(t, root), repofile.Preset{Agent: "claude"})
 
 	entries, err := os.ReadDir(filepath.Join(root, ".smith"))
 	if err != nil {
@@ -298,7 +297,7 @@ func TestScaffoldWritesNoPrompt(t *testing.T) {
 func TestScaffoldStarterShowsACommentedStackBlockBesidePrepare(t *testing.T) {
 	t.Parallel()
 	repo := locate(t, t.TempDir())
-	scaffold(t, repo, repofile.Preset{})
+	scaffold(t, repo, repofile.Preset{Agent: "claude"})
 
 	data, err := os.ReadFile(repo.Path())
 	if err != nil {
@@ -314,7 +313,7 @@ func TestScaffoldStarterShowsACommentedStackBlockBesidePrepare(t *testing.T) {
 func TestScaffoldStarterShowsACommentedAgentRunsCap(t *testing.T) {
 	t.Parallel()
 	repo := locate(t, t.TempDir())
-	scaffold(t, repo, repofile.Preset{})
+	scaffold(t, repo, repofile.Preset{Agent: "claude"})
 
 	data, err := os.ReadFile(repo.Path())
 	if err != nil {
@@ -328,7 +327,7 @@ func TestScaffoldStarterShowsACommentedAgentRunsCap(t *testing.T) {
 func TestScaffoldStarterShowsACommentedTaskAttempts(t *testing.T) {
 	t.Parallel()
 	repo := locate(t, t.TempDir())
-	scaffold(t, repo, repofile.Preset{})
+	scaffold(t, repo, repofile.Preset{Agent: "claude"})
 
 	data, err := os.ReadFile(repo.Path())
 	if err != nil {
@@ -357,7 +356,7 @@ func TestStarterShowsWhereToSetTheModel(t *testing.T) {
 func TestScaffoldKeepsLineBreaksInsideTheModel(t *testing.T) {
 	t.Parallel()
 	repo := locate(t, t.TempDir())
-	scaffold(t, repo, repofile.Preset{Model: "name\npush: false"})
+	scaffold(t, repo, repofile.Preset{Agent: "claude", Model: "name\npush: false"})
 	if got := readRepoFile(t, repo).Presets["claude"].Model; got != "name\npush: false" {
 		t.Errorf("starter model = %q, want %q", got, "name\npush: false")
 	}

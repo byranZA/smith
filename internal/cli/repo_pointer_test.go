@@ -26,7 +26,7 @@ func TestRepoInitAnsweringYesAppendsTheLineToThePlannedFiles(t *testing.T) {
 	writeFile(t, filepath.Join(root, "CLAUDE.md"), "c\n")
 	term := &scriptedTerminal{attended: true, answer: "y"}
 
-	_, stderr, code := runRepoInitAt(t, term, root, root, t.TempDir())
+	_, stderr, code := runRepoInitAt(t, term, root, root, t.TempDir(), "--agent", "codex")
 
 	if code != 0 {
 		t.Fatalf("exit code = %d (stderr: %s)", code, stderr)
@@ -45,7 +45,7 @@ func TestRepoInitAnsweringYesAppendsTheLineToThePlannedFiles(t *testing.T) {
 func TestRepoInitWithNoInstructionFileCreatesAgentsMD(t *testing.T) {
 	root := t.TempDir()
 
-	_, _, code := runRepoInitAt(t, &scriptedTerminal{attended: true, answer: "yes"}, root, root, t.TempDir())
+	_, _, code := runRepoInitAt(t, &scriptedTerminal{attended: true, answer: "yes"}, root, root, t.TempDir(), "--agent", "codex")
 
 	if code != 0 {
 		t.Fatalf("exit code = %d", code)
@@ -62,7 +62,7 @@ func TestRepoInitAnsweringNoChangesNothingAndPrintsTheLine(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, "AGENTS.md"), "a\n")
 
-	stdout, _, code := runRepoInitAt(t, &scriptedTerminal{attended: true, answer: ""}, root, root, t.TempDir())
+	stdout, _, code := runRepoInitAt(t, &scriptedTerminal{attended: true, answer: ""}, root, root, t.TempDir(), "--agent", "codex")
 
 	if code != 0 {
 		t.Fatalf("exit code = %d", code)
@@ -80,7 +80,7 @@ func TestRepoInitWithNobodyAtTheTerminalPrintsTheLineAndTheCommand(t *testing.T)
 	writeFile(t, filepath.Join(root, "AGENTS.md"), "a\n")
 	term := &scriptedTerminal{attended: false}
 
-	stdout, _, _ := runRepoInitAt(t, term, root, root, t.TempDir())
+	stdout, _, _ := runRepoInitAt(t, term, root, root, t.TempDir(), "--agent", "codex")
 
 	if term.asked {
 		t.Error("asked with nobody at the terminal")
@@ -99,7 +99,7 @@ func TestRepoInitYesAddsTheLineUnattended(t *testing.T) {
 	term := &scriptedTerminal{attended: false}
 	cmd := newRepoCmd(func() (config.Home, error) { return config.NewHome(t.TempDir()), nil }, toplevelGit{root: root}, func() (string, error) { return root, nil }, term)
 
-	_, stderr, code := underRootWith(t, cmd, "--yes", "repo", "init")
+	_, stderr, code := underRootWith(t, cmd, "--yes", "repo", "init", "--agent", "codex")
 
 	if code != 0 {
 		t.Fatalf("exit code = %d (stderr: %s)", code, stderr)
@@ -115,7 +115,7 @@ func TestRepoInitYesAddsTheLineUnattended(t *testing.T) {
 func TestRepoInitAgainOnAPointedRepoAsksNothing(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, "AGENTS.md"), "a\n")
-	runRepoInitAt(t, &scriptedTerminal{attended: true, answer: "y"}, root, root, t.TempDir())
+	runRepoInitAt(t, &scriptedTerminal{attended: true, answer: "y"}, root, root, t.TempDir(), "--agent", "codex")
 	term := &scriptedTerminal{attended: true, answer: "y"}
 
 	stdout, _, _ := runRepoInitAt(t, term, root, root, t.TempDir())
