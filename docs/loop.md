@@ -213,7 +213,7 @@ The model is passed to the agent verbatim. Effort is on smith's own scale (`low`
 
 ## The repo file
 
-`.smith/repo.yaml`, at the git repo's root, holds the settings everyone running the loop on the repo shares. Commit it. It is optional; without it every setting is the built-in default.
+`.smith/repo.yaml`, at the git repo's root, holds the settings everyone running the loop on the repo shares. Commit it. The file is optional. Without it, smith uses built-in defaults for settings such as push and triage labels. The work agent has no built-in default. To run tasks without a repo file, pass `--agent`.
 
 ```yaml
 presets:
@@ -263,7 +263,7 @@ roles:
   work: claude
 ```
 
-In the example above, `preset:agy` selects Antigravity for one task. Set `work: agy` under `roles` to use it for all tasks by default, or add `review: agy` to enable review with it. `smith loop run dev 42 --repo app --agent agy` selects agy for every task and any enabled review, using agy's own model and effort defaults.
+With the `agy` preset in the [repo file example](#the-repo-file), the label `preset:agy` selects Antigravity for one task. Set `work: agy` under `roles` to use it for all tasks by default, or add `review: agy` to enable review with it. `smith loop run dev 42 --repo app --agent agy` selects agy for every task and any enabled review, using agy's own model and effort defaults.
 
 Every preset is checked when the repo file loads, used or not, and each problem is refused with its line before any agent runs:
 
@@ -286,7 +286,7 @@ A task can run on a preset of its own: a `preset:<name>` label on its issue, suc
 2. The task's `preset:` label.
 3. The work role's preset.
 
-With no `roles.work`, a task can still run on its label. `--effort` alone keeps each task's preset and changes its effort. `--model` alone pins the run to the work preset, so it requires `roles.work` when tasks need an agent. Neither flag supplies an agent.
+With no `roles.work`, a task can still run on its label. `--effort` alone keeps each task's preset and changes its effort. `--model` alone pins every task to the work preset, so it requires `roles.work` when tasks need an agent. Neither flag supplies an agent.
 
 Local and box runs check every open task meant for an agent before starting any agent. If one lacks an agent, set `roles.work` or pass `--agent` or `--preset` to the run. Straight after reading the spec, before any worktree is opened or agent started, the run checks each open task's label, and stops as `failed` on a task naming a preset the repo file does not define (`#N's label preset:missing names preset "missing", which the repo file does not define`) or carrying two labels (`#N carries the labels preset:opus and preset:codex: a task runs on one preset`). Closed tasks are not checked, and a run pinned by a flag checks no labels at all. `--interactive` honours the label the same way. The run checks that the agents it may use are installed before starting.
 
