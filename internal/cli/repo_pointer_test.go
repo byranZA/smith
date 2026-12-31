@@ -21,24 +21,76 @@ func readFile(t *testing.T, path string) string {
 }
 
 func TestRepoInitAnsweringYesAppendsTheLineToThePlannedFiles(t *testing.T) {
-	root := t.TempDir()
-	writeFile(t, filepath.Join(root, "AGENTS.md"), "a\n")
-	writeFile(t, filepath.Join(root, "CLAUDE.md"), "c\n")
-	term := &scriptedTerminal{attended: true, answer: "y"}
-
-	_, stderr, code := runRepoInitAt(t, term, root, root, t.TempDir())
-
-	if code != 0 {
-		t.Fatalf("exit code = %d (stderr: %s)", code, stderr)
+	t.Parallel()
+	const nested = ".claude/CLAUDE.md"
+	tests := []struct {
+		name    string
+		files   map[string]string
+		targets string
+		want    map[string]string
+	}{
+		{
+			"all three in order",
+			map[string]string{"AGENTS.md": "a\n", "CLAUDE.md": "c", nested: "n\r\n"},
+			"AGENTS.md and CLAUDE.md and .claude/CLAUDE.md",
+			map[string]string{"AGENTS.md": "a\n" + pointerLine, "CLAUDE.md": "c\n" + pointerLine, nested: "n\r\n" + pointerLine},
+		},
+		{
+			"imports without AGENTS.md",
+			map[string]string{"CLAUDE.md": "@AGENTS.md", nested: "@./AGENTS.md\n"},
+			"CLAUDE.md and .claude/CLAUDE.md",
+			map[string]string{"CLAUDE.md": "@AGENTS.md\n" + pointerLine, nested: "@./AGENTS.md\n" + pointerLine},
+		},
+		{
+			"root imports with CRLF",
+			map[string]string{"AGENTS.md": "a", "CLAUDE.md": "c\r\n@AGENTS.md\r\n", nested: "see @./AGENTS.md"},
+			"AGENTS.md and .claude/CLAUDE.md",
+			map[string]string{"AGENTS.md": "a\n" + pointerLine, "CLAUDE.md": "c\r\n@AGENTS.md\r\n", nested: "see @./AGENTS.md\n" + pointerLine},
+		},
+		{
+			"nested imports with CRLF",
+			map[string]string{"AGENTS.md": "a", "CLAUDE.md": "@AGENTS.md here", nested: "@./AGENTS.md\r\n"},
+			"AGENTS.md and CLAUDE.md",
+			map[string]string{"AGENTS.md": "a\n" + pointerLine, "CLAUDE.md": "@AGENTS.md here\n" + pointerLine, nested: "@./AGENTS.md\r\n"},
+		},
+		{
+			"existing guide mentions",
+			map[string]string{"AGENTS.md": "see .smith/README.md", "CLAUDE.md": "see .smith/README.md", nested: "n"},
+			".claude/CLAUDE.md",
+			map[string]string{"AGENTS.md": "see .smith/README.md", "CLAUDE.md": "see .smith/README.md", nested: "n\n" + pointerLine},
+		},
 	}
-	if !strings.Contains(term.question, "AGENTS.md and CLAUDE.md") || term.asks != 1 {
-		t.Errorf("question = %q asked %d times, want one naming AGENTS.md and CLAUDE.md", term.question, term.asks)
-	}
-	for _, f := range []string{"AGENTS.md", "CLAUDE.md"} {
-		want := map[string]string{"AGENTS.md": "a\n", "CLAUDE.md": "c\n"}[f] + pointerLine
-		if got := readFile(t, filepath.Join(root, f)); got != want {
-			t.Errorf("%s = %q, want %q", f, got, want)
-		}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			for path, content := range tt.files {
+				writeFile(t, filepath.Join(root, path), content)
+			}
+			term := &scriptedTerminal{attended: true, answer: "y"}
+			stdout, stderr, code := runRepoInitAt(t, term, root, root, t.TempDir())
+			if code != 0 {
+				t.Fatalf("repo init exit code = %d, want 0 (stderr: %s)", code, stderr)
+			}
+			question := "Point " + tt.targets + " at the repo guide, .smith/README.md? [y/N] "
+			if term.question != question || term.asks != 1 {
+				t.Errorf("repo init asked %q %d times, want %q once", term.question, term.asks, question)
+			}
+			report := "pointed " + tt.targets + " at the repo guide\n"
+			if !strings.HasSuffix(stdout, report) {
+				t.Errorf("repo init stdout = %q, want suffix %q", stdout, report)
+			}
+			for path, want := range tt.want {
+				if got := readFile(t, filepath.Join(root, path)); got != want {
+					t.Errorf("repo init %s = %q, want %q", path, got, want)
+				}
+			}
+			if _, ok := tt.want["AGENTS.md"]; !ok {
+				if _, err := os.Stat(filepath.Join(root, "AGENTS.md")); !os.IsNotExist(err) {
+					t.Errorf("repo init stat AGENTS.md = %v, want missing", err)
+				}
+			}
+		})
 	}
 }
 
@@ -53,8 +105,10 @@ func TestRepoInitWithNoInstructionFileCreatesAgentsMD(t *testing.T) {
 	if got := readFile(t, filepath.Join(root, "AGENTS.md")); got != pointerLine {
 		t.Errorf("AGENTS.md = %q, want %q", got, pointerLine)
 	}
-	if _, err := os.Stat(filepath.Join(root, "CLAUDE.md")); err == nil {
-		t.Error("CLAUDE.md was created")
+	for _, path := range []string{"CLAUDE.md", ".claude/CLAUDE.md"} {
+		if _, err := os.Stat(filepath.Join(root, path)); !os.IsNotExist(err) {
+			t.Errorf("repo init stat %s = %v, want missing", path, err)
+		}
 	}
 }
 
@@ -70,8 +124,8 @@ func TestRepoInitAnsweringNoChangesNothingAndPrintsTheLine(t *testing.T) {
 	if got := readFile(t, filepath.Join(root, "AGENTS.md")); got != "a\n" {
 		t.Errorf("AGENTS.md = %q, want unchanged", got)
 	}
-	if !strings.Contains(stdout, pointerLine) {
-		t.Errorf("stdout = %q, want the pointer line", stdout)
+	if !strings.Contains(stdout, pointerLine) || !strings.Contains(stdout, "smith repo init --yes") {
+		t.Errorf("stdout = %q, want the line and the command", stdout)
 	}
 }
 
@@ -114,19 +168,29 @@ func TestRepoInitYesAddsTheLineUnattended(t *testing.T) {
 
 func TestRepoInitAgainOnAPointedRepoAsksNothing(t *testing.T) {
 	root := t.TempDir()
-	writeFile(t, filepath.Join(root, "AGENTS.md"), "a\n")
-	runRepoInitAt(t, &scriptedTerminal{attended: true, answer: "y"}, root, root, t.TempDir())
+	files := map[string]string{"AGENTS.md": "a\n", "CLAUDE.md": "c\n", ".claude/CLAUDE.md": "n\n"}
+	for path, content := range files {
+		writeFile(t, filepath.Join(root, path), content)
+	}
+	if _, stderr, code := runRepoInitAt(t, &scriptedTerminal{attended: true, answer: "y"}, root, root, t.TempDir()); code != 0 {
+		t.Fatalf("first repo init exit code = %d, want 0 (stderr: %s)", code, stderr)
+	}
 	term := &scriptedTerminal{attended: true, answer: "y"}
 
-	stdout, _, _ := runRepoInitAt(t, term, root, root, t.TempDir())
+	stdout, stderr, code := runRepoInitAt(t, term, root, root, t.TempDir())
 
+	if code != 0 {
+		t.Fatalf("second repo init exit code = %d, want 0 (stderr: %s)", code, stderr)
+	}
 	if term.asked {
 		t.Error("asked on a repo already pointed")
 	}
-	if got := readFile(t, filepath.Join(root, "AGENTS.md")); got != "a\n"+pointerLine {
-		t.Errorf("AGENTS.md = %q, want the line once", got)
+	for path, content := range files {
+		if got, want := readFile(t, filepath.Join(root, path)), content+pointerLine; got != want {
+			t.Errorf("second repo init %s = %q, want %q", path, got, want)
+		}
 	}
-	if strings.Contains(stdout, "pointed") {
+	if strings.Contains(stdout, "repo guide") || strings.Contains(stdout, pointerLine) {
 		t.Errorf("stdout = %q, want no pointer report", stdout)
 	}
 }
