@@ -431,7 +431,9 @@ complete, or the interactive run's task was closed.
 
 Choose an agent with --agent or a repo preset with --preset. Otherwise each
 task uses its preset:<name> label, then roles.work in .smith/repo.yaml.
---model pins the run to the work preset. --effort keeps task labels in effect.
+--agent and --preset pin work and any configured review to one preset.
+--model alone pins every task to roles.work and sets the model for both roles.
+Review keeps its agent. --effort alone keeps task labels in effect.
 Every task for an agent needs a choice before any agent starts.
 
 On a box, --repo starts the run as a loop-driven session in that repo and
@@ -508,7 +510,7 @@ started again.`, "With nobody at the terminal, --interactive refuses at once, na
 	}
 	cmd.Flags().StringVar(&flags.Preset.Preset, "preset", "", "the repo file's preset to hand every task to, over the work preset")
 	cmd.Flags().StringVar(&flags.Preset.Agent, "agent", "", "the agent to hand each task to, in a one-off preset that takes its model from --model alone")
-	cmd.Flags().StringVar(&flags.Preset.Model, "model", "", "the model the agent runs, pinning the run to the work preset unless paired with --agent")
+	cmd.Flags().StringVar(&flags.Preset.Model, "model", "", "sets the model for work and review. With --agent, both use that agent. Without --agent, pins tasks to roles.work and keeps the review agent")
 	cmd.Flags().StringVar(&flags.Preset.Effort, "effort", "", "how hard the agent thinks (low, medium, high), over the preset's")
 	cmd.Flags().BoolVar(&flags.NoReview, "no-review", false, "skip the review of a complete execution for this run, leaving it unmarked so a later run reviews it")
 	cmd.Flags().IntVar(&limits.MaxIterations, "max-iterations", limits.MaxIterations, "most agent runs the loop makes in all (default: no cap; 0 is no cap)")

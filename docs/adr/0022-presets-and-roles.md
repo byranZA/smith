@@ -2,7 +2,9 @@
 
 > Amends [ADR-0012](./0012-the-repo-file.md), which gave the repo file one flat `agent`, `model` and `effort`, each overridable on its own.
 >
-> **Amended by [ADR-0025](./0025-the-loop-files-the-reviews-findings.md).** `review` is a second role, off until the repo file names a preset for it. A task's `preset:` label never chooses it, and `--preset` and `--agent` pin it with the rest of the run. `--model` alone overrides its model and `--effort` applies to it too.
+> **Amended by [ADR-0025](./0025-the-loop-files-the-reviews-findings.md).** `review` is a second role, off until the repo file names a preset for it. A task's `preset:` label never chooses it.
+
+> **Correction to ADR-0025.** Only `--preset` and `--agent` pin review with the rest of the run. Without `--agent`, `--model` pins work alone. Review keeps its own agent and uses the supplied model. `--effort` applies to both roles.
 
 > **Amended by [#865](https://github.com/byranZA/smith/issues/865).** The work agent needs an explicit choice. `smith repo init` requires `--agent` for a new repo file. The loop can list an unset work role and resolve a task's label without that role. A run stops before launch if any task meant for an agent lacks a choice.
 
@@ -30,9 +32,9 @@ roles:
 - **Flags:**
   - `--preset <name>` picks one of the repo file's presets.
   - `--agent X [--model Y]` builds a one-off preset that never inherits the repo file's model.
-  - `--model` alone replaces the model of the work preset and pins work to it. The review keeps its own agent and takes the model override.
+  - `--model` without `--agent` replaces the model of the work preset. Review keeps its own agent and uses the same model, so choose a model both agents support.
   - `--effort` overrides the effort of any of these.
-  - Each of `--preset`, `--agent` and `--model` pins every work task to one preset, over every task's label, so a run-wide model never reaches a task on another agent. `--effort` alone keeps each task's preset and changes only its effort, because effort carries across agents.
+  - `--preset` and `--agent` pin the whole run to one preset for every task and any configured review. `--model` without `--agent` pins only work to `roles.work`. All three flags override task labels. `--effort` alone keeps each task's preset and changes only its effort, because effort carries across agents.
 - **A task's preset that cannot be resolved stops the run before any agent runs.** The loop checks every task's labels when it reads the execution, as it does with a tracker it cannot reach, and stops on a preset the repo file does not define or a task carrying two. Either is a configuration error, not a task failure, so the task is not skipped to a human.
 - **Every preset is validated when the repo file loads**, used or not: its agent must be known, its effort on the scale, and its name lowercase letters, digits and hyphens, so that `preset:<name>` is a clean label.
 - **Presets live in the repo file only.** ADR-0012's reserved preferences slot stays reserved. A later preferences layer could add presets that merge by name. The blueprint stays responsible for the box.

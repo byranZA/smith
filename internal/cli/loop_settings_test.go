@@ -1,11 +1,36 @@
 package cli
 
 import (
+	"bytes"
 	"os"
 	"slices"
 	"strings"
 	"testing"
 )
+
+func TestLoopRunHelpExplainsWhichAgentGetsTheModelOverride(t *testing.T) {
+	t.Parallel()
+	root := newRootCmd()
+	root.SetArgs([]string{"loop", "run", "--help"})
+	var out bytes.Buffer
+	root.SetOut(&out)
+	if err := root.Execute(); err != nil {
+		t.Fatalf("loop run --help: %v", err)
+	}
+	description, flags, _ := strings.Cut(out.String(), "Flags:")
+	for _, entry := range []struct {
+		name string
+		got  string
+		want string
+	}{
+		{"description", description, "--model alone pins every task to roles.work and sets the model for both roles.\nReview keeps its agent"},
+		{"flag", flags, "sets the model for work and review. With --agent, both use that agent. Without --agent, pins tasks to roles.work and keeps the review agent"},
+	} {
+		if !strings.Contains(entry.got, entry.want) {
+			t.Errorf("loop run --help %s = %q, want it to include %q", entry.name, entry.got, entry.want)
+		}
+	}
+}
 
 func TestLoopListReportsAnUntouchedStarterAsClaudeWithItsOwnDefaults(t *testing.T) {
 	gh := &fakeTracker{issues: map[string]string{"42": specJSON(43), "43": taskJSON(43, "CLOSED", "ready-for-agent")}}
