@@ -36,17 +36,20 @@ func newAuthCmd(w authWiring) *cobra.Command {
 		Annotations: verbTraits(true, false, true),
 		Short:       "Sign a coding agent in on a box, on your terminal",
 		Long: help(`Run an agent's own login on the box, attached to this terminal, and then
-print its sign-in. It signs the agent in again even when it is already signed
-in. The box must carry agy, claude or codex in its box or repo tools. Pi takes
-a credential in the box env instead. An ANTHROPIC_API_KEY or
-CLAUDE_CODE_OAUTH_TOKEN in the box env takes precedence over the login, which
-it warns of and still succeeds.
+print its sign-in. Name an agent to run its login even if it is already
+signed in. The agent must be agy, claude or codex and be listed in the box
+or repo tools.
+
+With no agent named, smith shows the sign-in status of each agent that supports
+login and offers to sign in each one that needs it, one at a time.
+It skips unreadable statuses and runs no login if every agent is signed in.
 
 For Google Antigravity, smith runs agy login --no-browser on the box. Open
 the link in your browser and paste the code directly into agy's prompt.
 
-With no agent named, smith shows each agent's sign-in and offers login once
-per agent that reports being signed out. It skips unreadable statuses.
+pi uses a credential in the box env instead of an interactive login.
+For Claude, ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN in the box env takes
+precedence over login. smith warns you and still succeeds if the login succeeds.
 
 A login that exits unsuccessfully exits non-zero, saying the agent is still not
 signed in.`, handsOverHelp) + "\n\n" + exits(0, 1, 3, 4, 5, 6),

@@ -56,10 +56,12 @@ smith machine status dev
 
 ### Start a loop on a spec and walk away
 
-In a checkout of the repo, write the repo file and the repo guide once and commit them, then check what the loop would do before starting it.
+Choose the agent for the starter preset with `--agent` when you run `smith repo init`. The `work` role uses that preset. Both `--model` and `--effort` are optional.
+
+For example, to use Codex, run the first command below in a checkout of the repo. Commit the repo file and the repo guide, then check what the loop would do before starting it.
 
 ```sh
-smith repo init --agent claude --model opus
+smith repo init --agent codex
 smith loop list 42
 smith loop run dev 42 --repo app
 ```

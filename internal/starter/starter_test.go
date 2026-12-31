@@ -83,6 +83,23 @@ func TestPersonalStarterOffersAgyAsAnOptInTool(t *testing.T) {
 	}
 }
 
+func TestPersonalBlueprintExplainsAgentCredentials(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	scaffold(t, dir)
+	blueprint := readFile(t, filepath.Join(dir, "blueprints", "personal.yaml"))
+	for _, want := range []string{
+		"smith machine auth <box>",
+		"your chosen agent's credentials in the box env",
+		"For Claude, ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN",
+		"takes precedence over login",
+	} {
+		if !strings.Contains(blueprint, want) {
+			t.Errorf("Scaffold(config.NewHome(%q), blueprint.Git{}) wrote personal.yaml:\n%s\nwant it to contain %q", dir, blueprint, want)
+		}
+	}
+}
+
 func TestTheStarterBlueprintLoadsToBuiltInDefaults(t *testing.T) {
 	dir := t.TempDir()
 	scaffold(t, dir)

@@ -47,6 +47,27 @@ func TestMachineAuthHelpNamesAgyLoginAndExplainsUnreadableStatus(t *testing.T) {
 	}
 }
 
+func TestMachineAuthHelpScopesCredentialPrecedenceToClaude(t *testing.T) {
+	t.Parallel()
+	root := newRootCmd()
+	var out bytes.Buffer
+	root.SetOut(&out)
+	root.SetArgs([]string{"machine", "auth", "--help"})
+	if err := root.Execute(); err != nil {
+		t.Fatalf("machine auth --help: %v", err)
+	}
+	help := strings.Join(strings.Fields(out.String()), " ")
+	for _, want := range []string{
+		"Run an agent's own login on the box",
+		"pi uses a credential in the box env",
+		"For Claude, ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN in the box env takes precedence over login",
+	} {
+		if !strings.Contains(help, want) {
+			t.Errorf("machine auth --help = %q, want it to contain %q", help, want)
+		}
+	}
+}
+
 func TestMachineAuthHandsTheTerminalToTheBoxLogin(t *testing.T) {
 	t.Parallel()
 	for _, name := range []string{"claude", "agy"} {

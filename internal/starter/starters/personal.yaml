@@ -42,8 +42,12 @@
 #
 # Prefer file: for secrets. env: takes whatever your shell holds at setup, so
 # a forgotten export can silently put your own token on the box instead.
-# GH_TOKEN is the token gh and the loop use. The agent signs in on the box:
-# `smith machine auth <box>`. To use an API key instead, add ANTHROPIC_API_KEY.
+# GH_TOKEN is the token gh and the loop use.
+#
+# Sign in on the box with `smith machine auth <box>` or add references to
+# your chosen agent's credentials in the box env below. pi uses env credentials.
+# For Claude, ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN in the box env
+# takes precedence over login.
 # env:
 #   GH_TOKEN: file:~/.secrets/personal/gh-token
 
