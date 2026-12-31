@@ -309,22 +309,16 @@ func lagWarning(branch string, lag workbench.Lag) string {
 	return fmt.Sprintf("smith: warning: work branch %s is %d %s behind origin/%s: merge or rebase origin/%s into it\n", branch, lag.Commits, commits, lag.Base, lag.Base)
 }
 
-// settingsReport renders each resolved setting with where it came from: the
-// work preset, by name or as a one-off, then its agent, model and effort,
-// showing unset when there is no work agent. The triage labels are reported
-// only when the repo file sets one of them.
+// settingsReport shows the work preset first, by name, as a one-off or as unset,
+// followed by its agent, model, effort and the other loop settings. It includes
+// triage labels only when the repo file sets one of them.
 func settingsReport(s loop.Settings) string {
 	var b strings.Builder
-	name := cmp.Or(s.Preset.Name, "one-off")
-	if s.Preset.Agent.Value == "" {
-		b.WriteString("preset: unset\n")
-	} else {
-		fmt.Fprintf(&b, "%-7s %s\n", "preset:", config.Value{Value: name, Origin: s.Preset.Origin})
-	}
 	for _, setting := range []struct {
 		name  string
 		value config.Value
 	}{
+		{"preset", config.Value{Value: cmp.Or(s.Preset.Name, "one-off"), Origin: s.Preset.Origin}},
 		{"agent", s.Preset.Agent},
 		{"model", s.Preset.Model},
 		{"effort", s.Preset.Effort},
