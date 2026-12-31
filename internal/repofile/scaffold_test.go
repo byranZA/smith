@@ -47,6 +47,16 @@ func readRepoFile(t *testing.T, repo repofile.Repo) repofile.File {
 	return f
 }
 
+func TestScaffoldListsRegisteredAgentsWhenTheStarterNeedsAnAgent(t *testing.T) {
+	t.Parallel()
+	repo := locate(t, t.TempDir())
+	_, err := repofile.Scaffold(repo, repofile.Preset{})
+	want := "creating " + repo.Path() + " requires --agent: choose agy, claude, codex, pi"
+	if err == nil || err.Error() != want {
+		t.Errorf("Scaffold(%q, empty preset) error = %v, want %q", repo.Path(), err, want)
+	}
+}
+
 func TestScaffoldWritesTheStarterAtTheRepoRoot(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()

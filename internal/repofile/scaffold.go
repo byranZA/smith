@@ -48,7 +48,7 @@ func Scaffold(repo Repo, values Preset) ([]Outcome, error) {
 	if values.Agent == "" {
 		_, err := os.Lstat(file.Path)
 		if errors.Is(err, fs.ErrNotExist) {
-			return nil, fmt.Errorf("creating %s requires --agent: choose agy, claude, codex or pi", file.Path)
+			return nil, fmt.Errorf("creating %s requires --agent: choose %s", file.Path, strings.Join(agent.Known(), ", "))
 		}
 		if err != nil {
 			return nil, fmt.Errorf("check repo file %s: %w", file.Path, err)
