@@ -8,7 +8,7 @@ Before writing, changing or reviewing code, Markdown or agent prompts, read and 
 
 ## Agent skills
 
-Use [implement](.agents/skills/implement/SKILL.md) to work on an issue and [release](.agents/skills/release/SKILL.md) to ship a release.
+Use [release](.agents/skills/release/SKILL.md) to ship a release.
 
 ### Issue tracker
 
