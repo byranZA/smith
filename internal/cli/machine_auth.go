@@ -36,15 +36,16 @@ func newAuthCmd(w authWiring) *cobra.Command {
 		Annotations: verbTraits(true, false, true),
 		Short:       "Sign a coding agent in on a box, on your terminal",
 		Long: help(`Run an agent's own login on the box, attached to this terminal, and then
-print its sign-in. It signs the agent in again even when it is already signed
-in. The agent must be one the box carries and that has a login of its own: pi
-takes a credential in the box env instead. An ANTHROPIC_API_KEY or
-CLAUDE_CODE_OAUTH_TOKEN in the box env takes precedence over the login, which
-it warns of and still succeeds.
+print its sign-in. Name an agent installed on the box to run its login even
+if it is already signed in.
 
-With no agent named, it shows each agent on the box's sign-in and offers to sign
-in each one that is not signed in, one at a time. When every agent is signed in
-it runs no login.
+With no agent named, smith shows the sign-in status of each agent that supports
+login and offers to sign in each one that needs it, one at a time. When every
+agent is signed in it runs no login.
+
+pi uses a credential in the box env instead of an interactive login.
+For Claude, ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN in the box env takes
+precedence over login. smith warns you and still succeeds if the login succeeds.
 
 A login that exits unsuccessfully exits non-zero, saying the agent is still not
 signed in.`, handsOverHelp) + "\n\n" + exits(0, 1, 3, 4, 5, 6),

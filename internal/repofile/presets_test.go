@@ -46,7 +46,7 @@ func TestParseRefusesAFlatAgentKeyNamingItsLineAndThePresetsShape(t *testing.T) 
 			want := []blueprint.Finding{{
 				Line:    2,
 				Path:    key,
-				Message: key + " is set in a preset now, not at the top level: name the agent, model and effort as a preset and point the work role at it, as in presets: {opus: {agent: claude, model: opus, effort: high}} and roles: {work: opus}",
+				Message: key + " is set in a preset now, not at the top level: choose an agent for a named preset and select it with roles.work. Model and effort are optional. For example, use presets: {main: {agent: codex}} and roles: {work: main}",
 			}}
 			if !reflect.DeepEqual(verr.Findings, want) {
 				t.Errorf("Parse(%q) findings = %+v, want %+v", data, verr.Findings, want)

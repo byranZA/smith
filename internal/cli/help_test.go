@@ -168,6 +168,27 @@ func TestHelpAgentsPrintsTheGuideAndMapsEveryVerbAndCode(t *testing.T) {
 	}
 }
 
+func TestHelpAgentsShowsHowToChooseTheStarterPresetAgent(t *testing.T) {
+	t.Parallel()
+	root := newRootCmd()
+	root.SetArgs([]string{"help", "agents"})
+	var out bytes.Buffer
+	root.SetOut(&out)
+	if err := root.Execute(); err != nil {
+		t.Fatalf("help agents: %v", err)
+	}
+	for _, want := range []string{
+		"Choose the agent for the starter preset with `--agent`",
+		"`--model` and `--effort` are optional",
+		"For example, to use Codex",
+		"smith repo init --agent codex\n",
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("smith help agents output:\n%s\nwant it to contain %q", out.String(), want)
+		}
+	}
+}
+
 func TestAgentsIsAHelpTopic(t *testing.T) {
 	t.Parallel()
 	topic, _, err := newRootCmd().Find([]string{"agents"})
