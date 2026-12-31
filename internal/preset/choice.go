@@ -171,12 +171,17 @@ func (c Choice) WithoutReview() Choice {
 // Work returns the work preset, with an empty agent when none was chosen.
 func (c Choice) Work() Resolved { return c.work }
 
+// usesLabel reports whether the task's preset labels determine its work preset.
+func (c Choice) usesLabel(task tracker.Task) bool {
+	return !c.pinned && len(task.Presets) > 0
+}
+
 // Task returns the work preset if the run is pinned or the task has no
 // preset: label, otherwise the preset named by the label with any effort
 // override applied. It returns an error if the chosen preset lacks an agent
 // or if an unpinned task has multiple preset: labels or names an undefined preset.
 func (c Choice) Task(task tracker.Task) (Resolved, error) {
-	if c.pinned || len(task.Presets) == 0 {
+	if !c.usesLabel(task) {
 		if c.work.Agent.Value == "" {
 			return Resolved{}, fmt.Errorf("#%d needs a work agent: set roles.work to a preset in .smith/repo.yaml or pass --agent <name> or --preset <name>", task.Number)
 		}
@@ -200,7 +205,7 @@ func (c Choice) Task(task tracker.Task) (Resolved, error) {
 // for each open agent task before launch. Task also checks interactive handoffs.
 func (c Choice) Check(execution tracker.Execution) error {
 	for _, task := range execution.Tasks {
-		if !task.Open || (task.For != tracker.Agent && (c.pinned || len(task.Presets) == 0)) {
+		if !task.Open || (task.For != tracker.Agent && !c.usesLabel(task)) {
 			continue
 		}
 		if _, err := c.Task(task); err != nil {

@@ -327,6 +327,34 @@ func TestChoiceCheckAllowsPendingTasksWithoutAnAgent(t *testing.T) {
 	}
 }
 
+func TestChoiceCheckIgnoresPinnedLabelsOnPendingTasksWithoutAWorkRole(t *testing.T) {
+	t.Parallel()
+	file := repofile.File{Presets: repoFile.Presets}
+	flags := preset.Flags{Model: "sonnet"}
+	choice, err := preset.Choose(file, flags)
+	if err != nil {
+		t.Fatalf("Choose(%+v, %+v) error = %v", file, flags, err)
+	}
+	tests := []struct {
+		name   string
+		forWho tracker.Audience
+	}{
+		{"human", tracker.Human},
+		{"unassigned", tracker.Nobody},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			execution := tracker.Execution{Number: 1, Tasks: []tracker.Task{
+				{Number: 2, Open: true, For: tt.forWho, Presets: []string{"opus"}},
+			}}
+			if err := choice.Check(execution); err != nil {
+				t.Errorf("Check(%+v) with --model and no work role error = %v, want none", execution, err)
+			}
+		})
+	}
+}
+
 func TestChoiceCheckPassesOverAClosedTasksLabel(t *testing.T) {
 	t.Parallel()
 	choice, err := preset.Choose(repoFile, preset.Flags{})
