@@ -171,11 +171,10 @@ func (c Choice) WithoutReview() Choice {
 // Work returns the work preset, with an empty agent when none was chosen.
 func (c Choice) Work() Resolved { return c.work }
 
-// Task returns the preset task runs on in this run: the work preset when a
-// run flag pins it or task carries no preset: label, and otherwise the
-// preset its label names, under the effort flag when one is set. It refuses
-// a task carrying two preset: labels, or one naming a preset the repo file
-// does not define, unless the run is pinned. Work needs an agent.
+// Task returns the work preset if the run is pinned or the task has no
+// preset: label, otherwise the preset named by the label with any effort
+// override applied. It returns an error if the chosen preset lacks an agent
+// or if an unpinned task has multiple preset: labels or names an undefined preset.
 func (c Choice) Task(task tracker.Task) (Resolved, error) {
 	if c.pinned || len(task.Presets) == 0 {
 		if c.work.Agent.Value == "" {
