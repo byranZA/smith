@@ -51,11 +51,27 @@ func runRepoInitAt(t *testing.T, term terminal, root, workdir, home string, args
 	return out.String(), errBuf.String(), code
 }
 
+func TestRepoInitRequiresAnAgentBeforeWritingAnything(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	_, stderr, code := runRepoInit(t, root, root, t.TempDir(), "--model", "opus", "--effort", "high")
+	if code != 1 || !strings.Contains(stderr, "--agent") || !strings.Contains(stderr, "claude") {
+		t.Errorf("repo init exited %d, stderr %q, want an error showing how to choose an agent", code, stderr)
+	}
+	files, err := os.ReadDir(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 0 {
+		t.Errorf("repo init wrote %v, want an empty repo", files)
+	}
+}
+
 func TestRepoInitReportsTheRepoFileCreatedAtTheRepoRoot(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, "AGENTS.md"), "see .smith/README.md\n")
 
-	stdout, stderr, code := runRepoInit(t, root, filepath.Join(root, "internal"), t.TempDir())
+	stdout, stderr, code := runRepoInit(t, root, filepath.Join(root, "internal"), t.TempDir(), "--agent", "codex")
 
 	if code != 0 {
 		t.Fatalf("exit code = %d, want 0 (stderr: %s)", code, stderr)
@@ -72,11 +88,39 @@ func TestRepoInitReportsAnExistingRepoFileAsLeftAlone(t *testing.T) {
 	writeFile(t, filepath.Join(root, "AGENTS.md"), "see .smith/README.md\n")
 	writeFile(t, path, "push: false\n")
 
-	stdout, _, _ := runRepoInit(t, root, root, t.TempDir())
+	stdout, stderr, code := runRepoInit(t, root, root, t.TempDir())
+	if code != 0 {
+		t.Fatalf("repeat repo init exited %d, stderr %q, want exit code 0", code, stderr)
+	}
+	if got := readFile(t, path); got != "push: false\n" {
+		t.Errorf("repeat repo init left %s = %q, want %q", path, got, "push: false\n")
+	}
 
 	want := "left alone " + path + "\ncreated " + filepath.Join(root, ".smith", "README.md") + "\n"
 	if stdout != want {
 		t.Errorf("stdout = %q, want %q", stdout, want)
+	}
+}
+
+func TestRepeatRepoInitRejectsInvalidEffortBeforeWritingAnything(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	path := filepath.Join(root, ".smith", "repo.yaml")
+	writeFile(t, path, "push: false\n")
+
+	home := config.NewHome(t.TempDir())
+	cmd := newRepoCmd(func() (config.Home, error) { return home, nil }, toplevelGit{root: root}, func() (string, error) { return root, nil }, nil)
+	_, stderr, code := underRootWith(t, cmd, "repo", "init", "--effort", "nonsense", "--yes")
+	if code != 1 || !strings.Contains(stderr, "effort") || !strings.Contains(stderr, "nonsense") {
+		t.Errorf("repo init --effort nonsense --yes exited %d, stderr %q, want an error naming the invalid effort", code, stderr)
+	}
+	if got := readFile(t, path); got != "push: false\n" {
+		t.Errorf("repo init --effort nonsense --yes left repo.yaml = %q, want %q", got, "push: false\n")
+	}
+	for _, name := range []string{".smith/README.md", "AGENTS.md"} {
+		if _, err := os.Stat(filepath.Join(root, name)); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("repo init --effort nonsense --yes left %s (stat error %v), want no file", name, err)
+		}
 	}
 }
 
@@ -146,11 +190,11 @@ func TestRepoInitRefusesWhenTheReposSmithSymlinksToTheConfigHome(t *testing.T) {
 	}
 }
 
-func TestRepoInitHelpShowsTheDefaultAgent(t *testing.T) {
+func TestRepoInitHelpRequiresAnAgentForANewFile(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	out, stderr, code := runRepoInit(t, root, root, t.TempDir(), "--help")
-	if code != 0 || !strings.Contains(out, `(default "claude")`) {
-		t.Errorf("repo init --help = %q, %q, exit %d, want claude as the flag default", out, stderr, code)
+	if code != 0 || !strings.Contains(out, "required for a new repo file") || strings.Contains(out, `(default "claude")`) {
+		t.Errorf("repo init --help = %q, %q, exit %d, want --agent required for a new file", out, stderr, code)
 	}
 }

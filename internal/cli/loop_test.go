@@ -174,11 +174,20 @@ func (benchAt) Ahead(context.Context, int) (int, error) { return 0, nil }
 // workBranch is the final report's line naming spec #42's work branch.
 const workBranch = "work branch: smith/42-the-loop\n"
 
-// defaultSettings is the settings report of a run with no flag and no repo file.
-const defaultSettings = "preset: default (built-in default)\n" +
-	"agent:  claude (built-in default)\n" +
-	"model:  the agent's own default (built-in default)\n" +
-	"effort: the agent's own default (built-in default)\n" +
+// defaultSettings is the settings report with no flag and no repo file.
+const defaultSettings = "preset: unset\n" +
+	"agent:  unset\n" +
+	"model:  unset\n" +
+	"effort: unset\n" +
+	"push:   on (built-in default)\n" +
+	"cap:    none (built-in default)\n" +
+	"attempts: 2 (built-in default)\n"
+
+// claudeSettings is the settings report for a run with --agent claude.
+const claudeSettings = "preset: one-off (flag)\n" +
+	"agent:  claude (flag)\n" +
+	"model:  the agent's own default (flag)\n" +
+	"effort: the agent's own default (flag)\n" +
 	"push:   on (built-in default)\n" +
 	"cap:    none (built-in default)\n" +
 	"attempts: 2 (built-in default)\n"
@@ -375,7 +384,7 @@ func TestLoopRunWorksEachTaskInOrderAndReportsTheSpecComplete(t *testing.T) {
 	}}
 	claude := &fakeAgent{gh: gh}
 
-	stdout, stderr, code := runLoopRun(t, loopWiring{gh: gh, launcher: claude, lookPath: onPath}, "42")
+	stdout, stderr, code := runLoopRun(t, loopWiring{gh: gh, launcher: claude, lookPath: onPath}, "42", "--agent", "claude")
 
 	if code != 0 || !slices.Equal(claude.handed, []string{"43", "44"}) || !strings.HasSuffix(stdout, "spec #42 complete\n"+workBranch) {
 		t.Errorf("exit %d, handed %v, stdout %q, stderr %q; want 0, #43 then #44, and the spec complete", code, claude.handed, stdout, stderr)
@@ -433,7 +442,7 @@ func TestLoopRunWorksAQualifiedIssueInThisRepoAsTheLocalOne(t *testing.T) {
 	}}
 	claude := &fakeAgent{gh: gh}
 
-	stdout, stderr, code := runLoopRun(t, loopWiring{gh: gh, launcher: claude, lookPath: onPath}, "byranZA/smith#42")
+	stdout, stderr, code := runLoopRun(t, loopWiring{gh: gh, launcher: claude, lookPath: onPath}, "byranZA/smith#42", "--agent", "claude")
 
 	if code != 0 || !slices.Equal(claude.handed, []string{"43"}) || !strings.HasSuffix(stdout, "spec #42 complete\n"+workBranch) {
 		t.Errorf("exit %d, handed %v, stdout %q, stderr %q; want 0, #43 worked, and the spec complete", code, claude.handed, stdout, stderr)
@@ -448,9 +457,9 @@ func TestLoopRunStopsNamingTheHumanAndBlockedTasksLeft(t *testing.T) {
 	}}
 	claude := &fakeAgent{gh: gh}
 
-	stdout, _, code := runLoopRun(t, loopWiring{gh: gh, launcher: claude, lookPath: onPath}, "42")
+	stdout, _, code := runLoopRun(t, loopWiring{gh: gh, launcher: claude, lookPath: onPath}, "42", "--agent", "claude")
 
-	want := defaultSettings + "spec #42 stopped: no task is available for an agent\n" +
+	want := claudeSettings + "spec #42 stopped: no task is available for an agent\n" +
 		"  blocked: #44 (by #43)\n" +
 		"  waiting on a human: #43\n" + workBranch
 	if code == 0 || len(claude.handed) != 0 || stdout != want {
@@ -465,9 +474,9 @@ func TestLoopRunRetriesATaskLeftOpenThenStopsNamingItSkipped(t *testing.T) {
 	}}
 	idle := &idleAgent{}
 
-	stdout, _, code := runLoopRun(t, loopWiring{gh: gh, launcher: idle, lookPath: onPath}, "42", "--max-attempts", "3")
+	stdout, _, code := runLoopRun(t, loopWiring{gh: gh, launcher: idle, lookPath: onPath}, "42", "--agent", "claude", "--max-attempts", "3")
 
-	want := strings.Replace(defaultSettings, "attempts: 2 (built-in default)", "attempts: 3 (--max-attempts)", 1) + "spec #42 stopped: the agent left a task open on every attempt\n" +
+	want := strings.Replace(claudeSettings, "attempts: 2 (built-in default)", "attempts: 3 (--max-attempts)", 1) + "spec #42 stopped: the agent left a task open on every attempt\n" +
 		"  skipped after 3 attempts: #43\n" +
 		"  #43 left in /bench/43\n" + workBranch
 	if code == 0 || idle.runs != 3 || stdout != want {
@@ -482,7 +491,7 @@ func TestLoopRunCommentsOnASkippedTaskNamingThisMachine(t *testing.T) {
 	}}
 	w := loopWiring{gh: gh, launcher: &idleAgent{}, lookPath: onPath, hostname: func() (string, error) { return "box-1", nil }}
 
-	runLoopRun(t, w, "42", "--max-attempts", "1")
+	runLoopRun(t, w, "42", "--agent", "claude", "--max-attempts", "1")
 
 	comments := slices.DeleteFunc(slices.Clone(gh.ran), func(ran string) bool { return !strings.HasPrefix(ran, "gh issue comment 43 ") })
 	if len(comments) != 1 || !strings.Contains(comments[0], "- **Machine:** box-1\n") {
@@ -498,9 +507,9 @@ func TestLoopRunStopsAtTheIterationCap(t *testing.T) {
 	}}
 	idle := &idleAgent{}
 
-	stdout, _, code := runLoopRun(t, loopWiring{gh: gh, launcher: idle, lookPath: onPath}, "42", "--max-iterations", "3")
+	stdout, _, code := runLoopRun(t, loopWiring{gh: gh, launcher: idle, lookPath: onPath}, "42", "--agent", "claude", "--max-iterations", "3")
 
-	want := strings.Replace(defaultSettings, "cap:    none (built-in default)", "cap:    3 agent runs (--max-iterations)", 1) + "spec #42 stopped: reached the cap of 3 agent runs\n" +
+	want := strings.Replace(claudeSettings, "cap:    none (built-in default)", "cap:    3 agent runs (--max-iterations)", 1) + "spec #42 stopped: reached the cap of 3 agent runs\n" +
 		"  available: #44\n" +
 		"  skipped after 2 attempts: #43\n" +
 		"  #43 left in /bench/43\n" + workBranch
@@ -538,7 +547,7 @@ func TestLoopRunRefusesAMissingAgentBeforeSettingUpTheWorkBranch(t *testing.T) {
 	idle := &idleAgent{}
 	w, benches := countingBench(loopWiring{gh: gh, launcher: idle, lookPath: missing})
 
-	_, stderr, code := runLoopRun(t, w, "42")
+	_, stderr, code := runLoopRun(t, w, "42", "--agent", "claude")
 
 	if code == 0 || !strings.Contains(stderr, "agent claude is not installed") || *benches != 0 || idle.runs != 0 {
 		t.Errorf("exit %d, stderr %q, %d work branches, %d agent runs; want non-zero naming claude, no work branch and no agent", code, stderr, *benches, idle.runs)
@@ -630,11 +639,11 @@ func TestLoopRunInteractiveAttachesTheAgentForOneTaskAndSucceedsWhenItIsClosed(t
 	}}
 	claude := &recordingAgent{fakeAgent: fakeAgent{gh: gh}}
 
-	stdout, stderr, code := runLoopRun(t, loopWiring{gh: gh, launcher: claude, lookPath: onPath}, "42", "--interactive")
+	stdout, stderr, code := runLoopRun(t, loopWiring{gh: gh, launcher: claude, lookPath: onPath}, "42", "--agent", "claude", "--interactive")
 
 	attached := len(claude.commands) == 1 && claude.commands[0].Attached &&
 		strings.Contains(claude.commands[0].Args[len(claude.commands[0].Args)-1], "A human is at the terminal")
-	if code != 0 || !slices.Equal(claude.handed, []string{"43"}) || !attached || stdout != defaultSettings+"task #43 closed\n"+workBranch {
+	if code != 0 || !slices.Equal(claude.handed, []string{"43"}) || !attached || stdout != claudeSettings+"task #43 closed\n"+workBranch {
 		t.Errorf("exit %d, handed %v, commands %+v, stdout %q, stderr %q; want 0, #43 alone to an attached agent with the interactive note, and #43 reported closed", code, claude.handed, claude.commands, stdout, stderr)
 	}
 }
@@ -646,9 +655,9 @@ func TestLoopRunInteractiveFailsWhenTheTaskIsLeftOpen(t *testing.T) {
 	}}
 	idle := &idleAgent{}
 
-	stdout, _, code := runLoopRun(t, loopWiring{gh: gh, launcher: idle, lookPath: onPath}, "42", "--interactive")
+	stdout, _, code := runLoopRun(t, loopWiring{gh: gh, launcher: idle, lookPath: onPath}, "42", "--agent", "claude", "--interactive")
 
-	if code == 0 || idle.runs != 1 || stdout != defaultSettings+"task #43 still open\n"+workBranch {
+	if code == 0 || idle.runs != 1 || stdout != claudeSettings+"task #43 still open\n"+workBranch {
 		t.Errorf("exit %d after %d agent runs, stdout %q; want non-zero after 1 run, reporting #43 still open", code, idle.runs, stdout)
 	}
 }
@@ -697,7 +706,7 @@ func TestLoopRunHandsTheAgentTheEjectedPromptAndLeavesItUnchanged(t *testing.T) 
 	content := "Work issue **#{{TASK_NUMBER}} ({{TASK_TITLE}}). Run make check before closing.\n"
 	path := ejectPrompt(t, w, content)
 
-	_, stderr, code := runLoopRun(t, w, "42")
+	_, stderr, code := runLoopRun(t, w, "42", "--agent", "claude")
 
 	after, err := os.ReadFile(path)
 	if err != nil {
@@ -715,7 +724,7 @@ func TestLoopRunRefusesAnUnknownPlaceholderBeforeAnyAgentRuns(t *testing.T) {
 	w, _ := repoWith(t, gh, idle, "")
 	ejectPrompt(t, w, "Do #{{TASK_NUMBER}}, see {{ISSUE_URL}}.\n")
 
-	_, stderr, code := runLoopRun(t, w, "42")
+	_, stderr, code := runLoopRun(t, w, "42", "--agent", "claude")
 
 	if code == 0 || !strings.Contains(stderr, "{{ISSUE_URL}}") || !strings.Contains(stderr, "known placeholders are {{TASK_NUMBER}}, {{TASK_TITLE}}, {{REPORT_FILE}}, {{SMITH_TOOLS}}\n") || idle.runs != 0 || len(gh.ran) != 0 {
 		t.Errorf("exit %d, stderr %q, %d agent runs, gh ran %v; want non-zero naming the placeholder and the known ones, no agent and no gh", code, stderr, idle.runs, gh.ran)
@@ -757,7 +766,7 @@ func TestSavingThePrintedPromptAsTheEjectedPromptHandsTheAgentWhatTheBuiltInDid(
 			}
 			ejectPrompt(t, w, printed)
 		}
-		if _, stderr, code := runLoopRun(t, w, "42"); code != 0 || len(claude.commands) != 1 {
+		if _, stderr, code := runLoopRun(t, w, "42", "--agent", "claude"); code != 0 || len(claude.commands) != 1 {
 			t.Fatalf("loop run exit %d, stderr %q, ran %v", code, stderr, claude.commands)
 		}
 		return claude.commands[0].Args
@@ -774,7 +783,7 @@ func TestRepoInitAndTheLoopLeaveAnEjectedPromptByteForByteUnchanged(t *testing.T
 	content := "Our own prompt: work issue **#{{TASK_NUMBER}} carefully.\n\n"
 	path := ejectPrompt(t, w, content)
 
-	if _, stderr, code := runRepoInit(t, rootOf(t, w), rootOf(t, w), t.TempDir()); code != 0 {
+	if _, stderr, code := runRepoInit(t, rootOf(t, w), rootOf(t, w), t.TempDir(), "--agent", "claude"); code != 0 {
 		t.Fatalf("repo init exit %d, stderr %q", code, stderr)
 	}
 	if _, stderr, code := runLoopRun(t, w, "42"); code != 0 {
@@ -809,7 +818,7 @@ func TestLoopRunPushesTheWorkBranchFromTheRepoAfterEachClosedTaskByDefault(t *te
 	w, _ := repoWith(t, gh, &fakeAgent{gh: gh}, "")
 	w.pusher = origin.at
 
-	_, stderr, code := runLoopRun(t, w, "42")
+	_, stderr, code := runLoopRun(t, w, "42", "--agent", "claude")
 
 	push := "smith/42-the-loop from " + rootOf(t, w)
 	if want := []string{push, push}; code != 0 || !slices.Equal(origin.pushed, want) {
@@ -822,7 +831,7 @@ func TestLoopRunHandsEachTaskToTheAgentInItsWorktree(t *testing.T) {
 	gh := &fakeTracker{issues: map[string]string{"42": specJSON(43, 44), "43": taskJSON(43, "OPEN", "ready-for-agent"), "44": taskJSON(44, "OPEN", "ready-for-agent")}}
 	claude := &recordingAgent{fakeAgent: fakeAgent{gh: gh}}
 
-	_, stderr, code := runLoopRun(t, loopWiring{gh: gh, launcher: claude, lookPath: onPath}, "42")
+	_, stderr, code := runLoopRun(t, loopWiring{gh: gh, launcher: claude, lookPath: onPath}, "42", "--agent", "claude")
 
 	var dirs []string
 	for _, c := range claude.commands {
@@ -841,7 +850,7 @@ func TestLoopRunRefusesBeforeAnyAgentRunsWhenTheWorkBranchCannotBeSetUp(t *testi
 		return nil, workbench.Lag{}, errors.New("origin names no default branch")
 	}
 
-	_, stderr, code := runLoopRun(t, loopWiring{gh: gh, launcher: idle, lookPath: onPath, bench: refusing}, "42")
+	_, stderr, code := runLoopRun(t, loopWiring{gh: gh, launcher: idle, lookPath: onPath, bench: refusing}, "42", "--agent", "claude")
 
 	if code == 0 || !strings.Contains(stderr, "origin names no default branch") || idle.runs != 0 {
 		t.Errorf("exit %d, stderr %q, %d agent runs; want non-zero naming the refusal, no agent run", code, stderr, idle.runs)
@@ -866,7 +875,7 @@ func TestLoopRunSetsUpTheWorkBranchFromTheBaseFlagNames(t *testing.T) {
 				return fakeBench(ctx, dir, req)
 			}
 
-			_, stderr, code := runLoopRun(t, loopWiring{gh: gh, launcher: &fakeAgent{gh: gh}, lookPath: onPath, bench: recording}, "42", tc.flags...)
+			_, stderr, code := runLoopRun(t, loopWiring{gh: gh, launcher: &fakeAgent{gh: gh}, lookPath: onPath, bench: recording}, "42", append([]string{"--agent", "claude"}, tc.flags...)...)
 
 			if code != 0 || !slices.Equal(bases, []string{tc.want}) {
 				t.Errorf("exit %d, stderr %q, bases set up from %q; want 0 and %q", code, stderr, bases, []string{tc.want})
@@ -893,7 +902,7 @@ func TestLoopRunSetsUpTheWorkBranchTheBranchFlagNames(t *testing.T) {
 				return fakeBench(ctx, dir, req)
 			}
 
-			_, stderr, code := runLoopRun(t, loopWiring{gh: gh, launcher: &fakeAgent{gh: gh}, lookPath: onPath, bench: recording}, "42", tc.flags...)
+			_, stderr, code := runLoopRun(t, loopWiring{gh: gh, launcher: &fakeAgent{gh: gh}, lookPath: onPath, bench: recording}, "42", append([]string{"--agent", "claude"}, tc.flags...)...)
 
 			if code != 0 || !slices.Equal(branches, []string{tc.want}) {
 				t.Errorf("exit %d, stderr %q, work branches set up as %q; want 0 and %q", code, stderr, branches, []string{tc.want})
@@ -920,7 +929,7 @@ func TestLoopRunPushesNothingWhenPushIsOff(t *testing.T) {
 			w, _ := repoWith(t, gh, &fakeAgent{gh: gh}, tc.repoFile)
 			w.pusher = origin.at
 
-			stdout, stderr, code := runLoopRun(t, w, "42", tc.flags...)
+			stdout, stderr, code := runLoopRun(t, w, "42", append([]string{"--agent", "claude"}, tc.flags...)...)
 
 			if code != 0 || len(origin.pushed) != 0 || !strings.Contains(stdout, tc.want) {
 				t.Errorf("exit %d, stdout %q, stderr %q, pushed %q; want 0, no push and %q", code, stdout, stderr, origin.pushed, tc.want)
@@ -936,7 +945,7 @@ func TestLoopRunStopsOnAFailedPushNamingTheTaskAndTheError(t *testing.T) {
 	w, _ := repoWith(t, gh, claude, "")
 	w.pusher = (&fakeOrigin{err: errors.New("remote rejected")}).at
 
-	_, stderr, code := runLoopRun(t, w, "42")
+	_, stderr, code := runLoopRun(t, w, "42", "--agent", "claude")
 
 	if code == 0 || !strings.Contains(stderr, "push the work on #43: remote rejected") || !slices.Equal(claude.handed, []string{"43"}) {
 		t.Errorf("exit %d, stderr %q, handed %v; want non-zero naming #43 and the push error, with #44 never handed", code, stderr, claude.handed)

@@ -23,9 +23,9 @@ func TestLoopRunWorksAStandaloneTaskAloneOnItsOwnWorkBranch(t *testing.T) {
 	w, _ := repoWith(t, gh, claude, "")
 	w.pusher = origin.at
 
-	stdout, stderr, code := runLoopRun(t, w, "80")
+	stdout, stderr, code := runLoopRun(t, w, "80", "--agent", "claude")
 
-	want := defaultSettings + "task #80 complete\n" + "work branch: smith/80-task-80\n"
+	want := claudeSettings + "task #80 complete\n" + "work branch: smith/80-task-80\n"
 	pushed := []string{"smith/80-task-80 from " + rootOf(t, w)}
 	if code != 0 || !slices.Equal(claude.handed, []string{"80"}) || stdout != want || !slices.Equal(origin.pushed, pushed) {
 		t.Errorf("exit %d, stderr %q, handed %v, pushed %q, stdout =\n%s\nwant 0, handed [80], pushed %q, and\n%s", code, stderr, claude.handed, origin.pushed, stdout, pushed, want)
@@ -36,9 +36,9 @@ func TestLoopRunFailsAStandaloneTaskSkippedAfterItsAttempts(t *testing.T) {
 	t.Parallel()
 	idle := &idleAgent{}
 
-	stdout, _, code := runLoopRun(t, loopWiring{gh: standaloneTask(), launcher: idle, lookPath: onPath}, "80", "--max-attempts", "2")
+	stdout, _, code := runLoopRun(t, loopWiring{gh: standaloneTask(), launcher: idle, lookPath: onPath}, "80", "--agent", "claude", "--max-attempts", "2")
 
-	want := strings.Replace(defaultSettings, "attempts: 2 (built-in default)", "attempts: 2 (--max-attempts)", 1) + "task #80 stopped: the agent left a task open on every attempt\n" +
+	want := strings.Replace(claudeSettings, "attempts: 2 (built-in default)", "attempts: 2 (--max-attempts)", 1) + "task #80 stopped: the agent left a task open on every attempt\n" +
 		"  skipped after 2 attempts: #80\n" +
 		"  #80 left in /bench/80\n" +
 		"work branch: smith/80-task-80\n"
@@ -56,7 +56,7 @@ func TestLoopRunSetsUpAStandaloneTaskOnTheBranchFlagNames(t *testing.T) {
 		return fakeBench(ctx, dir, req)
 	}
 
-	_, stderr, code := runLoopRun(t, loopWiring{gh: gh, launcher: &fakeAgent{gh: gh}, lookPath: onPath, bench: recording}, "80", "--branch", "fix/x")
+	_, stderr, code := runLoopRun(t, loopWiring{gh: gh, launcher: &fakeAgent{gh: gh}, lookPath: onPath, bench: recording}, "80", "--agent", "claude", "--branch", "fix/x")
 
 	want := []workbench.Request{{Number: 80, Title: "Task 80", Branch: "fix/x"}}
 	if code != 0 || !slices.Equal(requests, want) {
@@ -146,9 +146,9 @@ func TestLoopRunWorksAChildTaskAloneOnItsParentsWorkBranch(t *testing.T) {
 		return fakeBench(ctx, dir, req)
 	}
 
-	stdout, stderr, code := runLoopRun(t, loopWiring{gh: gh, launcher: claude, lookPath: onPath, bench: recording}, "44")
+	stdout, stderr, code := runLoopRun(t, loopWiring{gh: gh, launcher: claude, lookPath: onPath, bench: recording}, "44", "--agent", "claude")
 
-	want := defaultSettings + "task #44 complete\n" + workBranch
+	want := claudeSettings + "task #44 complete\n" + workBranch
 	wantRequests := []workbench.Request{{Number: 42, Title: "Spec: the loop"}}
 	if code != 0 || !slices.Equal(claude.handed, []string{"44"}) || stdout != want || !slices.Equal(requests, wantRequests) {
 		t.Errorf("exit %d, stderr %q, handed %v, work branches set up for %+v, stdout =\n%s\nwant 0, handed [44], %+v, and\n%s", code, stderr, claude.handed, requests, stdout, wantRequests, want)
@@ -159,13 +159,13 @@ func TestLoopRunOfASpecAfterOneOfItsTasksWorksOnlyWhatRemains(t *testing.T) {
 	t.Parallel()
 	gh := specWithChildren()
 	claude := &fakeAgent{gh: gh}
-	if _, stderr, code := runLoopRun(t, loopWiring{gh: gh, launcher: claude, lookPath: onPath}, "44"); code != 0 {
+	if _, stderr, code := runLoopRun(t, loopWiring{gh: gh, launcher: claude, lookPath: onPath}, "44", "--agent", "claude"); code != 0 {
 		t.Fatalf("loop run 44 exit %d, stderr %q", code, stderr)
 	}
 
-	stdout, stderr, code := runLoopRun(t, loopWiring{gh: gh, launcher: claude, lookPath: onPath}, "42")
+	stdout, stderr, code := runLoopRun(t, loopWiring{gh: gh, launcher: claude, lookPath: onPath}, "42", "--agent", "claude")
 
-	want := defaultSettings + "spec #42 complete\n" + workBranch
+	want := claudeSettings + "spec #42 complete\n" + workBranch
 	if code != 0 || !slices.Equal(claude.handed, []string{"44", "43"}) || stdout != want {
 		t.Errorf("exit %d, stderr %q, handed %v, stdout =\n%s\nwant 0, handed [44 43], and\n%s", code, stderr, claude.handed, stdout, want)
 	}
@@ -201,9 +201,9 @@ func TestLoopRunWorksAnIssueWithSubIssuesAsASpec(t *testing.T) {
 			gh := parentLabelled(label)
 			claude := &fakeAgent{gh: gh}
 
-			stdout, stderr, code := runLoopRun(t, loopWiring{gh: gh, launcher: claude, lookPath: onPath}, "42")
+			stdout, stderr, code := runLoopRun(t, loopWiring{gh: gh, launcher: claude, lookPath: onPath}, "42", "--agent", "claude")
 
-			want := defaultSettings + "spec #42 complete\n" + workBranch
+			want := claudeSettings + "spec #42 complete\n" + workBranch
 			if code != 0 || !slices.Equal(claude.handed, []string{"43", "44"}) || stdout != want {
 				t.Errorf("exit %d, stderr %q, handed %v, stdout =\n%s\nwant 0, handed [43 44], and\n%s", code, stderr, claude.handed, stdout, want)
 			}

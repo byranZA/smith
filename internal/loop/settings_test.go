@@ -25,13 +25,7 @@ func TestResolveSettingsTakesTheMostSpecificSource(t *testing.T) {
 		{
 			name: "nothing set anywhere",
 			want: loop.Settings{
-				Preset: preset.Resolved{
-					Name:   "default",
-					Origin: config.FromDefault,
-					Agent:  config.Value{Value: "claude", Origin: config.FromDefault},
-					Model:  config.Value{Origin: config.FromDefault},
-					Effort: config.Value{Origin: config.FromDefault},
-				},
+				Preset:   preset.Resolved{},
 				Push:     config.Value{Value: "on", Origin: config.FromDefault},
 				Cap:      config.Value{Value: "none", Origin: config.FromDefault},
 				Attempts: config.Value{Value: "2", Origin: config.FromDefault}, MaxAttempts: 2,

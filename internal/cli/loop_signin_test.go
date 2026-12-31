@@ -48,7 +48,7 @@ func TestLoopRunWarnsOfAClaudeLoginEndingSoon(t *testing.T) {
 					return tc.stdout, tc.code
 				}}
 
-			_, stderr, code := runLoopRun(t, w, "42")
+			_, stderr, code := runLoopRun(t, w, "42", "--agent", "claude")
 
 			got := signInWarnings(stderr)
 			if code != 0 || !slices.Equal(claude.handed, []string{"43"}) || !slices.Equal(got, tc.want) {

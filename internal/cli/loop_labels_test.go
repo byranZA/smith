@@ -39,7 +39,7 @@ func TestLoopRunWorksTasksByTheConfiguredLabels(t *testing.T) {
 	claude := &fakeAgent{gh: gh}
 	w, _ := repoWith(t, gh, claude, configuredLabels)
 
-	stdout, stderr, code := runLoopRun(t, w, "42")
+	stdout, stderr, code := runLoopRun(t, w, "42", "--agent", "claude")
 
 	wantTail := "spec #42 stopped: no task is available for an agent\n  waiting on a human: #44\n" + workBranch
 	if code != 1 || !slices.Equal(claude.handed, []string{"43"}) || !strings.HasSuffix(stdout, wantTail) {
@@ -54,7 +54,7 @@ func TestLoopRunWarnsOfEachSetLabelTheRepoLacksBeforeAnyAgentRuns(t *testing.T) 
 	claude := &orderedAgent{fakeAgent{gh: gh}}
 	w, _ := repoWith(t, gh, claude, configuredLabels)
 
-	_, stderr, _ := runLoopRun(t, w, "42")
+	_, stderr, _ := runLoopRun(t, w, "42", "--agent", "claude")
 
 	want := `smith: warning: labels.agent is "go", a label this repo does not have: no issue will match it, and smith never creates it` + "\n" +
 		`smith: warning: labels.human is "stop", a label this repo does not have: smith will create it the first time it skips a task` + "\n"
@@ -69,7 +69,7 @@ func TestLoopRunWithDefaultLabelsChecksNoLabels(t *testing.T) {
 	gh := &fakeTracker{issues: map[string]string{"42": specJSON(43), "43": taskJSON(43, "OPEN", "ready-for-agent")}}
 	w, _ := repoWith(t, gh, &fakeAgent{gh: gh}, "presets:\n  claude: {agent: claude}\nroles:\n  work: claude\n")
 
-	_, stderr, code := runLoopRun(t, w, "42")
+	_, stderr, code := runLoopRun(t, w, "42", "--agent", "claude")
 
 	for _, ran := range gh.ran {
 		if strings.HasPrefix(ran, "gh label list") {
@@ -88,7 +88,7 @@ func TestLoopRunCarriesOnWhenTheLabelCheckFails(t *testing.T) {
 	claude := &fakeAgent{gh: gh}
 	w, _ := repoWith(t, gh, claude, configuredLabels)
 
-	_, stderr, _ := runLoopRun(t, w, "42")
+	_, stderr, _ := runLoopRun(t, w, "42", "--agent", "claude")
 
 	want := "smith: warning: could not check the repo has the labels the repo file sets: gh could not be used: HTTP 502: Bad Gateway\n"
 	if !strings.HasPrefix(stderr, want) || !slices.Equal(claude.handed, []string{"43"}) {

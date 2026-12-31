@@ -50,9 +50,6 @@ type Adapter interface {
 	Interactive(prompt string, opts Options) Command
 }
 
-// Default is the agent the loop runs when nothing names one.
-const Default = "claude"
-
 // adapters is every agent smith knows, by the name configuration uses for it.
 var adapters = map[string]Adapter{
 	"agy":    agy{},

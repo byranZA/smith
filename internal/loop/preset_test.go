@@ -86,6 +86,41 @@ func TestRunWithAPinnedPresetHandsEveryTaskToIt(t *testing.T) {
 	}
 }
 
+func TestRunWithModelAloneWaitsOnPendingTasks(t *testing.T) {
+	t.Parallel()
+	file := presetFile
+	file.Roles = nil
+	choice, err := preset.Choose(file, preset.Flags{Model: "example-model"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name    string
+		forWho  tracker.Audience
+		presets []string
+	}{
+		{"human", tracker.Human, nil},
+		{"human with a preset", tracker.Human, []string{"codex"}},
+		{"untriaged", tracker.Nobody, nil},
+		{"untriaged with a preset", tracker.Nobody, []string{"codex"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			task := tracker.Task{Number: 43, Open: true, For: tt.forWho, Presets: tt.presets}
+			b := &board{tasks: []tracker.Task{task}}
+			l := loopOn(t, b, b)
+			l.Presets = choice
+
+			outcome, err := l.Run(t.Context(), 42)
+
+			if err != nil || outcome.Ending() != loop.WaitingOnHuman || len(b.launched) != 0 {
+				t.Errorf("Run() with %+v = %q, %v, launched %v; want waiting on human without launching an agent", task, outcome.Ending(), err, b.launched)
+			}
+		})
+	}
+}
+
 func TestRunWithTheEffortFlagKeepsEachTasksPreset(t *testing.T) {
 	t.Parallel()
 	b := &board{tasks: []tracker.Task{agentTask(43), labelled(44, "codex")}}

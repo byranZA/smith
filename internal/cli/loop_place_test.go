@@ -80,7 +80,7 @@ func placingLoop(t *testing.T, ignore string) (loopWiring, *readingPreparer, *fa
 func TestLoopRunOnABoxPlacesTheReposFilesBeforePreparation(t *testing.T) {
 	w, preparer, agent := placingLoop(t, ".env\n")
 
-	_, stderr, code := runLoopRun(t, w, "42")
+	_, stderr, code := runLoopRun(t, w, "42", "--agent", "claude")
 
 	if code != 0 || len(preparer.read) != 1 || preparer.read[0] != "TOKEN=1\n" || len(agent.handed) != 1 {
 		t.Errorf("exit %d, prepare read %q, handed %v (stderr %q); want 0, the placed bytes and one agent run", code, preparer.read, agent.handed, stderr)
@@ -90,7 +90,7 @@ func TestLoopRunOnABoxPlacesTheReposFilesBeforePreparation(t *testing.T) {
 func TestLoopRunOnABoxRefusesAPlacementThatIsNotGitignored(t *testing.T) {
 	w, preparer, agent := placingLoop(t, "node_modules\n")
 
-	_, stderr, code := runLoopRun(t, w, "42")
+	_, stderr, code := runLoopRun(t, w, "42", "--agent", "claude")
 
 	if code == 0 || len(agent.handed) != 0 || len(preparer.read) != 0 || !strings.Contains(stderr, ".env") || !strings.Contains(stderr, ".gitignore") {
 		t.Errorf("exit %d, handed %v, prepared %d (stderr %q); want non-zero, no agent run and .env named with .gitignore", code, agent.handed, len(preparer.read), stderr)
@@ -145,7 +145,7 @@ func localPlacingLoop(t *testing.T, origin, subdir string) (loopWiring, *reading
 func TestLoopRunOffABoxPlacesTheCheckoutsFileBeforePreparation(t *testing.T) {
 	w, preparer, agent, _ := localPlacingLoop(t, "git@github.com:Acme/API.git", ".")
 
-	_, stderr, code := runLoopRun(t, w, "42")
+	_, stderr, code := runLoopRun(t, w, "42", "--agent", "claude")
 
 	if code != 0 || len(preparer.read) != 1 || preparer.read[0] != "TOKEN=local\n" || len(agent.handed) != 1 {
 		t.Errorf("exit %d, prepare read %q, handed %v (stderr %q); want 0, the checkout's bytes and one agent run", code, preparer.read, agent.handed, stderr)
@@ -155,7 +155,7 @@ func TestLoopRunOffABoxPlacesTheCheckoutsFileBeforePreparation(t *testing.T) {
 func TestLoopRunOffABoxFromASubdirectoryPlacesFromTheTopLevel(t *testing.T) {
 	w, preparer, _, _ := localPlacingLoop(t, "https://github.com/acme/api", "pkg/deep")
 
-	_, stderr, code := runLoopRun(t, w, "42")
+	_, stderr, code := runLoopRun(t, w, "42", "--agent", "claude")
 
 	if code != 0 || len(preparer.read) != 1 || preparer.read[0] != "TOKEN=local\n" {
 		t.Errorf("exit %d, prepare read %q (stderr %q); want the top level's bytes", code, preparer.read, stderr)
@@ -165,7 +165,7 @@ func TestLoopRunOffABoxFromASubdirectoryPlacesFromTheTopLevel(t *testing.T) {
 func TestLoopRunOffABoxOfAnUndeclaredRepoPlacesNothing(t *testing.T) {
 	w, preparer, _, _ := localPlacingLoop(t, "https://github.com/other/api", ".")
 
-	_, stderr, code := runLoopRun(t, w, "42")
+	_, stderr, code := runLoopRun(t, w, "42", "--agent", "claude")
 
 	if code != 0 || len(preparer.read) != 1 || preparer.read[0] != "absent" || strings.Contains(stderr, "placement") {
 		t.Errorf("exit %d, prepare read %q (stderr %q); want nothing placed and no placement output", code, preparer.read, stderr)
@@ -178,7 +178,7 @@ func TestLoopRunOffABoxRefusesADestinationTheRepoDoesNotIgnore(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, stderr, code := runLoopRun(t, w, "42")
+	_, stderr, code := runLoopRun(t, w, "42", "--agent", "claude")
 
 	if code == 0 || len(agent.handed) != 0 || len(preparer.read) != 0 || !strings.Contains(stderr, ".gitignore") {
 		t.Errorf("exit %d, handed %v, prepared %d (stderr %q); want a refusal naming .gitignore", code, agent.handed, len(preparer.read), stderr)
@@ -195,7 +195,7 @@ func TestLoopRunOffABoxRefusesASourceMissingFromTheCheckout(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, stderr, code := runLoopRun(t, w, "42")
+	_, stderr, code := runLoopRun(t, w, "42", "--agent", "claude")
 
 	if code == 0 || len(agent.handed) != 0 || len(preparer.read) != 0 || !strings.Contains(stderr, filepath.Join(top, ".env")) || !strings.Contains(stderr, "acme.yaml") {
 		t.Errorf("exit %d, handed %v, prepared %d (stderr %q); want a refusal naming the source path, the checkout and the blueprint", code, agent.handed, len(preparer.read), stderr)
@@ -212,7 +212,7 @@ func TestLoopRunOffABoxRefusesASourceTheCheckoutDoesNotIgnore(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, stderr, code := runLoopRun(t, w, "42")
+	_, stderr, code := runLoopRun(t, w, "42", "--agent", "claude")
 
 	if code == 0 || len(agent.handed) != 0 || len(preparer.read) != 0 || !strings.Contains(stderr, filepath.Join(top, ".env")) || !strings.Contains(stderr, ".gitignore") {
 		t.Errorf("exit %d, handed %v, prepared %d (stderr %q); want a refusal naming the source and .gitignore", code, agent.handed, len(preparer.read), stderr)
@@ -224,7 +224,7 @@ func TestLoopRunOffABoxRefusesATrackedSource(t *testing.T) {
 	dir := w.mustWorkdir(t)
 	gitIn(t, dir, "add", "-f", ".env")
 
-	_, stderr, code := runLoopRun(t, w, "42")
+	_, stderr, code := runLoopRun(t, w, "42", "--agent", "claude")
 
 	if code == 0 || len(agent.handed) != 0 || len(preparer.read) != 0 || !strings.Contains(stderr, "tracked file the loop will not copy") || !strings.Contains(stderr, ".env") {
 		t.Errorf("exit %d, handed %v, prepared %d (stderr %q); want a refusal naming .env as a tracked file the loop will not copy", code, agent.handed, len(preparer.read), stderr)
@@ -252,7 +252,7 @@ func TestLoopRunOffABoxWarnsOfAnUnreadableBlueprintAndPlacesTheRest(t *testing.T
 		t.Fatal(err)
 	}
 
-	_, stderr, code := runLoopRun(t, w, "42")
+	_, stderr, code := runLoopRun(t, w, "42", "--agent", "claude")
 
 	if code != 0 || len(preparer.read) != 1 || preparer.read[0] != "TOKEN=local\n" || len(agent.handed) != 1 ||
 		!strings.Contains(stderr, "smith: warning: skipping blueprint "+bad) {

@@ -140,7 +140,7 @@ func TestHelperHungUpLoop(t *testing.T) {
 	}
 	gh := &fakeTracker{issues: map[string]string{"42": specJSON(43), "43": taskJSON(43, "OPEN", "ready-for-agent")}}
 	w, _ := repoWith(t, gh, sleepingAgent{pidfile: filepath.Join(dir, "agent.pid")}, "presets:\n  claude: {agent: claude}\nroles:\n  work: claude\n")
-	args := []string{"run", "42"}
+	args := []string{"run", "42", "--agent", "claude"}
 	if worktree := os.Getenv(hangupSessionEnv); worktree != "" {
 		w.git, w.workdir = connection.System(), func() (string, error) { return worktree, nil }
 		args = append(args, "--branch=smith/42-the-loop", "--in-session")
