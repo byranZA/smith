@@ -87,7 +87,8 @@ func (w loopWiring) startSession(cmd *cobra.Command, ref tracker.Ref, run sessio
 			return reportInvalid(cmd, err)
 		}
 		if derived != settings {
-			if _, err := w.admit(cmd, ref, derived, gh, false); err != nil {
+			admitted, err = w.admit(cmd, ref, derived, gh, false)
+			if err != nil {
 				return err
 			}
 		}
