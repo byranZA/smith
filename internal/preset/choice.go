@@ -197,11 +197,11 @@ func (c Choice) Task(task tracker.Task) (Resolved, error) {
 	return r, nil
 }
 
-// Check validates the preset labels of open tasks and requires an agent for
-// each open agent task before launch. Task also checks interactive handoffs.
+// Check validates unpinned preset labels on open tasks and requires an agent
+// for each open agent task before launch. Task also checks interactive handoffs.
 func (c Choice) Check(execution tracker.Execution) error {
 	for _, task := range execution.Tasks {
-		if !task.Open || (task.For != tracker.Agent && len(task.Presets) == 0) {
+		if !task.Open || (task.For != tracker.Agent && (c.pinned || len(task.Presets) == 0)) {
 			continue
 		}
 		if _, err := c.Task(task); err != nil {
