@@ -505,7 +505,7 @@ A job smith hands to an agent, such as working a task. smith defines the roles, 
 _Avoid_: mode, stage, step.
 
 **Repo file**:
-`.smith/repo.yaml` at a repo's root: the repo's own, committed half of smith's configuration, holding what anyone working that repo through smith should share (its **presets** and which one each **role** uses, whether to push, the triage labels, and the prepare command). It is optional and strictly validated, and it sits between a flag and the built-in default in precedence. It is the one per-repo layer, an amendment to the single config home, and is distinct from both the config home (the operator's) and box state (a box's). Where the repo's `.smith/` *is* the config home, as in a home directory kept in git, smith refuses rather than mixing them ([ADR-0012](./docs/adr/0012-the-repo-file.md)).
+`.smith/repo.yaml` at a repo's root: the repo's own, committed half of smith's configuration, holding what anyone working that repo through smith should share (its **presets** and which one each **role** uses, whether to push, the triage labels, and the prepare command). It is optional and strictly validated. A run flag or task label can choose the work agent over `roles.work`. Smith requires an explicit choice for each task it hands to an agent. It is the one per-repo layer, an amendment to the single config home, and is distinct from both the config home (the operator's) and box state (a box's). Where the repo's `.smith/` *is* the config home, as in a home directory kept in git, smith refuses rather than mixing them ([ADR-0012](./docs/adr/0012-the-repo-file.md)).
 _Avoid_: project config, repo config, local config, config file.
 
 **Loop prompt**:

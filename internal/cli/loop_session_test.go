@@ -122,7 +122,7 @@ func TestLoopRunOnABoxReadsTheIssueWithGhUnderMiseExec(t *testing.T) {
 		return gh
 	}
 
-	_, stderr, code := runLoopRun(t, w, "42", "--repo", "smith")
+	_, stderr, code := runLoopRun(t, w, "42", "--agent", "claude", "--repo", "smith")
 
 	if code != 0 {
 		t.Fatalf("exit %d, stderr %q; want 0", code, stderr)
@@ -139,7 +139,7 @@ func TestLoopRunOnABoxReadsTheIssueWithGhUnderMiseExec(t *testing.T) {
 func TestLoopRunOnABoxNamesTheSessionAndHowToWatchIt(t *testing.T) {
 	w, _ := sessionLoop(t, readySpec(), &tmuxBox{})
 
-	stdout, stderr, code := runLoopRun(t, w, "42", "--repo", "smith")
+	stdout, stderr, code := runLoopRun(t, w, "42", "--agent", "claude", "--repo", "smith")
 
 	want := "session smith-smith-42-the-loop is live on branch smith/42-the-loop of smith, driven by the loop\n" +
 		"attach: smith session attach smith-smith-42-the-loop\n" +
@@ -154,7 +154,7 @@ func TestLoopRunOnABoxRelayedNamesTheBoxInTheCommandsItPrints(t *testing.T) {
 	root := &cobra.Command{Use: "smith", SilenceUsage: true, SilenceErrors: true}
 	root.PersistentFlags().String(relayedBoxFlag, "", "")
 	root.AddCommand(newLoopCmd(inRepo(t, w)))
-	root.SetArgs([]string{"loop", "run", "42", "--repo", "smith", "--" + relayedBoxFlag, "dev"})
+	root.SetArgs([]string{"loop", "run", "42", "--agent", "claude", "--repo", "smith", "--" + relayedBoxFlag, "dev"})
 	var out, errBuf bytes.Buffer
 	root.SetOut(&out)
 	root.SetErr(&errBuf)
@@ -171,14 +171,14 @@ func TestLoopRunOnABoxOnAChosenBranchNamesTheSessionAfterIt(t *testing.T) {
 	tmux := &tmuxBox{}
 	w, workspace := sessionLoop(t, readySpec(), tmux)
 
-	_, stderr, code := runLoopRun(t, w, "42", "--repo", "smith", "--branch", "feat/x")
+	_, stderr, code := runLoopRun(t, w, "42", "--agent", "claude", "--repo", "smith", "--branch", "feat/x")
 
 	if code != 0 {
 		t.Fatalf("exit %d, stderr %q; want 0", code, stderr)
 	}
 	dir := filepath.Join(workspace, "smith", "worktrees", "feat-x")
 	want := [][]string{{"tmux", "new-session", "-d", "-s", "smith/smith-feat-x", "-c", dir, "sh", "-c", misetrust.Script, filepath.Join(workspace, "smith"), "mise", "exec", "--",
-		"/usr/local/bin/smith", "loop", "run", "42", "--branch=feat/x", "--in-session"}}
+		"/usr/local/bin/smith", "loop", "run", "42", "--agent=claude", "--branch=feat/x", "--in-session"}}
 	if got := started(tmux); !reflect.DeepEqual(got, want) {
 		t.Errorf("tmux new-session = %q, want %q", got, want)
 	}
@@ -190,7 +190,7 @@ func TestLoopRunOnABoxRefusesALiveSessionOnTheWorkBranch(t *testing.T) {
 	standUp(t, resolvedBox(workspace, "smith"), tmux, "smith", "smith/42-the-loop")
 	before := len(started(tmux))
 
-	_, stderr, code := runLoopRun(t, w, "42", "--repo", "smith")
+	_, stderr, code := runLoopRun(t, w, "42", "--agent", "claude", "--repo", "smith")
 
 	want := "session smith-smith-42-the-loop is live on branch smith/42-the-loop: watch it with `smith session attach smith-smith-42-the-loop`, or stop it with `smith session stop smith-smith-42-the-loop` and run again"
 	if code == 0 || !strings.Contains(stderr, want) || len(started(tmux)) != before {
@@ -209,7 +209,7 @@ func TestLoopRunOnABoxReusesAStoppedSessionsWorktree(t *testing.T) {
 	}
 	stopSession(t, resolve, tmux, "smith-smith-42-the-loop")
 
-	_, stderr, code := runLoopRun(t, w, "42", "--repo", "smith")
+	_, stderr, code := runLoopRun(t, w, "42", "--agent", "claude", "--repo", "smith")
 
 	if code != 0 || !tmux.live["smith/smith-smith-42-the-loop"] {
 		t.Fatalf("exit %d, stderr %q; want 0 and the session live again", code, stderr)
@@ -241,7 +241,7 @@ func TestLoopRunOnABoxThatFailsItsPreflightStartsNothing(t *testing.T) {
 			w, workspace := sessionLoop(t, tc.gh, tmux)
 			w.mise = &boxMise{installed: tc.onMise}
 
-			_, stderr, code := runLoopRun(t, w, tc.issue, "--repo", tc.repo)
+			_, stderr, code := runLoopRun(t, w, tc.issue, "--agent", "claude", "--repo", tc.repo)
 
 			_, statErr := os.Stat(filepath.Join(workspace, "smith", "worktrees"))
 			if code == 0 || !strings.Contains(stderr, tc.want) || len(tmux.calls) != 0 || !errors.Is(statErr, os.ErrNotExist) {
@@ -284,7 +284,7 @@ func TestLoopRunWithoutARepoRunsInTheForegroundAndStartsNoSession(t *testing.T) 
 	claude := &fakeAgent{gh: gh}
 	w := loopWiring{gh: gh, launcher: claude, lookPath: onPath, mise: &boxMise{}, tmux: tmux}
 
-	stdout, stderr, code := runLoopRun(t, w, "42")
+	stdout, stderr, code := runLoopRun(t, w, "42", "--agent", "claude")
 
 	if code != 0 || !reflect.DeepEqual(claude.handed, []string{"43"}) || !strings.Contains(stdout, "spec #42 complete") || len(tmux.calls) != 0 {
 		t.Errorf("exit %d, handed %v, stdout %q, stderr %q, tmux %q; want the loop run here and no session", code, claude.handed, stdout, stderr, tmux.calls)
@@ -350,7 +350,7 @@ func TestLoopRunOnABoxFindsAnAgentOnlyMiseHasAndStartsTheSession(t *testing.T) {
 	tmux := &tmuxBox{}
 	w, _ := sessionLoop(t, readySpec(), tmux)
 
-	_, stderr, code := runLoopRun(t, w, "42", "--repo", "smith")
+	_, stderr, code := runLoopRun(t, w, "42", "--agent", "claude", "--repo", "smith")
 
 	if code != 0 || len(started(tmux)) != 1 {
 		t.Errorf("exit %d, stderr %q, sessions started %d; want 0 and one session for an agent only mise finds", code, stderr, len(started(tmux)))
@@ -373,7 +373,7 @@ func TestLoopRunOnABoxLooksTheAgentUpUnderTheMiseItsSessionRunsUnder(t *testing.
 	mise := &boxMise{installed: []string{"claude"}}
 	w.mise = mise
 
-	_, stderr, code := runLoopRun(t, w, "42", "--repo", "smith")
+	_, stderr, code := runLoopRun(t, w, "42", "--agent", "claude", "--repo", "smith")
 
 	launches := started(tmux)
 	if code != 0 || len(mise.calls) != 1 || len(launches) == 0 {
@@ -422,7 +422,7 @@ func TestLoopRunOnABoxRefusesAnUnignoredPlacementInTheExistingCheckoutBeforeStar
 	w, tmux := checkedOutPlacingLoop(t, "node_modules\n")
 	before := len(started(tmux))
 
-	_, stderr, code := runLoopRun(t, w, "42", "--repo", "smith")
+	_, stderr, code := runLoopRun(t, w, "42", "--agent", "claude", "--repo", "smith")
 
 	if code == 0 || len(started(tmux)) != before || !strings.Contains(stderr, ".env") || !strings.Contains(stderr, ".gitignore") {
 		t.Errorf("exit %d, stderr %q, new sessions %d; want non-zero naming .env and .gitignore and no session", code, stderr, len(started(tmux))-before)
@@ -433,7 +433,7 @@ func TestLoopRunOnABoxStartsASessionWhenTheExistingCheckoutIgnoresThePlacement(t
 	w, tmux := checkedOutPlacingLoop(t, ".env\n")
 	before := len(started(tmux))
 
-	_, stderr, code := runLoopRun(t, w, "42", "--repo", "smith")
+	_, stderr, code := runLoopRun(t, w, "42", "--agent", "claude", "--repo", "smith")
 
 	if code != 0 || len(started(tmux)) != before+1 {
 		t.Errorf("exit %d, stderr %q, new sessions %d; want 0 and one session", code, stderr, len(started(tmux))-before)
@@ -445,7 +445,7 @@ func TestLoopRunOnABoxWithoutACheckoutLeavesPlacementChecksToTheTaskWorktrees(t 
 	w, workspace := sessionLoop(t, readySpec(), tmux)
 	w.box, w.root = resolvedBoxPlacing(workspace, "smith", ".env"), stageRepoPlacement(t, "smith", ".env", "TOKEN=1\n")
 
-	_, stderr, code := runLoopRun(t, w, "42", "--repo", "smith")
+	_, stderr, code := runLoopRun(t, w, "42", "--agent", "claude", "--repo", "smith")
 
 	if code != 0 || len(started(tmux)) != 1 {
 		t.Errorf("exit %d, stderr %q, sessions %d; want 0 and one session", code, stderr, len(started(tmux)))

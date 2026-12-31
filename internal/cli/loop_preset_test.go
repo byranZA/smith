@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/byranZA/smith/internal/connection"
 	"github.com/byranZA/smith/internal/loop"
 	"github.com/byranZA/smith/internal/workbench"
 )
@@ -33,6 +34,135 @@ func countingBench(w loopWiring) (loopWiring, *int) {
 		return fakeBench(ctx, dir, req)
 	}
 	return w, &benches
+}
+
+func TestLoopRunRequiresAnAgentForEveryOpenAgentTaskBeforeLaunch(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name  string
+		flags []string
+		task  string
+	}{
+		{"unlabelled after a valid label", nil, presetTask(44, "OPEN")},
+		{"effort alone", []string{"--effort", "high"}, presetTask(44, "OPEN")},
+		{"model pins over the label", []string{"--model", "opus"}, presetTask(44, "CLOSED")},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			gh := &fakeTracker{issues: map[string]string{
+				"42": specJSON(43, 44),
+				"43": presetTask(43, "OPEN", "deep"),
+				"44": tt.task,
+			}}
+			idle := &idleAgent{}
+			clone := clonedRepo(t)
+			writeRepoFile(t, clone, "repo.yaml", "presets:\n  deep: {agent: codex}\n")
+			w := loopWiring{
+				gh:       gh,
+				launcher: idle,
+				lookPath: onPath,
+				git:      connection.System(),
+				workdir:  func() (string, error) { return clone, nil },
+				bench:    systemBench(stateIn(t.TempDir())),
+				plan:     planIn(clone),
+			}
+
+			_, stderr, code := runLoopRun(t, w, "42", tt.flags...)
+
+			branches := gitIn(t, clone, "branch", "--format=%(refname:short)")
+			if code == 0 || !strings.Contains(stderr, "roles.work") || !strings.Contains(stderr, "--agent") || !strings.Contains(stderr, "--preset") || branches != "main" || idle.runs != 0 {
+				t.Errorf("loop run %v exited %d, stderr %q, branches %q, %d launches, want agent guidance, only main and zero launches", tt.flags, code, stderr, branches, idle.runs)
+			}
+		})
+	}
+}
+
+func TestLoopRunUsesATaskLabelWithoutAWorkRole(t *testing.T) {
+	t.Parallel()
+	gh := &fakeTracker{issues: map[string]string{"42": specJSON(43), "43": presetTask(43, "OPEN", "deep")}}
+	launcher := &recordingAgent{fakeAgent: fakeAgent{gh: gh}}
+	w, _ := repoWith(t, gh, launcher, "presets:\n  deep: {agent: codex}\n")
+	w.lookPath = installedOnly("codex")
+
+	_, stderr, code := runLoopRun(t, w, "42", "--effort", "high")
+
+	if code != 0 || len(launcher.commands) != 1 || launcher.commands[0].Name != "codex" {
+		t.Errorf("loop run exited %d, stderr %q, commands %v, want one codex run", code, stderr, launcher.commands)
+	}
+}
+
+func TestLoopRunOnABoxRequiresAnAgentBeforeStartingASession(t *testing.T) {
+	tmux := &tmuxBox{}
+	w, _ := sessionLoop(t, readySpec(), tmux)
+
+	_, stderr, code := runLoopRun(t, w, "42", "--repo", "smith")
+
+	if code == 0 || !strings.Contains(stderr, "roles.work") || len(tmux.calls) != 0 {
+		t.Errorf("loop run --repo exited %d, stderr %q, tmux %q, want agent guidance before session setup", code, stderr, tmux.calls)
+	}
+}
+
+// sessionWithWorkLabel sets up the derived work branch with a different agent label from main.
+func sessionWithWorkLabel(t *testing.T, gh *fakeTracker, tmux *tmuxBox) loopWiring {
+	t.Helper()
+	gh.labels = []string{"ready-for-agent", "go"}
+	w, workspace := sessionLoop(t, gh, tmux)
+	clone := filepath.Join(workspace, "smith", "repo.git")
+	upstream := gitStdout(t, clone, "remote", "get-url", "origin")
+	runGit(t, upstream, "switch", "-c", "smith/42-the-loop")
+	writeRepoFile(t, upstream, "repo.yaml", "labels:\n  agent: go\npresets:\n  deep: {agent: codex}\n")
+	runGit(t, upstream, "add", ".smith")
+	runGit(t, upstream, "commit", "-m", "change agent label")
+	runGit(t, clone, "fetch", "origin", "smith/42-the-loop:refs/heads/smith/42-the-loop")
+	return w
+}
+
+func TestLoopRunOnABoxRequiresAnAgentForTheWorkBranchsAgentLabel(t *testing.T) {
+	tmux := &tmuxBox{}
+	gh := &fakeTracker{issues: map[string]string{
+		"42": specJSON(43),
+		"43": taskJSON(43, "OPEN", "go"),
+	}}
+	w := sessionWithWorkLabel(t, gh, tmux)
+
+	_, stderr, code := runLoopRun(t, w, "42", "--repo", "smith")
+
+	want := "#43 needs a work agent: set roles.work to a preset in .smith/repo.yaml or pass --agent <name> or --preset <name>"
+	if code == 0 || !strings.Contains(stderr, want) || len(tmux.calls) != 0 {
+		t.Errorf("loop run --repo exited %d, stderr %q, tmux %q; want non-zero with %q before session setup", code, stderr, tmux.calls, want)
+	}
+}
+
+func TestLoopRunOnABoxStartsWithALabelledTaskWhenTheBaseAgentTaskIsPending(t *testing.T) {
+	tmux := &tmuxBox{}
+	gh := &fakeTracker{issues: map[string]string{
+		"42": specJSON(43, 44),
+		"43": taskJSON(43, "OPEN", "ready-for-agent"),
+		"44": strings.Replace(presetTask(44, "OPEN", "deep"), "ready-for-agent", "go", 1),
+	}}
+	w := sessionWithWorkLabel(t, gh, tmux)
+
+	_, stderr, code := runLoopRun(t, w, "42", "--repo", "smith")
+
+	if code != 0 || len(started(tmux)) != 1 {
+		t.Errorf("loop run --repo exited %d, stderr %q, sessions %q; want one session for #44", code, stderr, started(tmux))
+	}
+}
+
+func TestLoopRunOnABoxChecksInstallationForTheWorkBranchsAgentLabel(t *testing.T) {
+	tmux := &tmuxBox{}
+	gh := &fakeTracker{issues: map[string]string{
+		"42": specJSON(43),
+		"43": strings.Replace(presetTask(43, "OPEN", "deep"), "ready-for-agent", "go", 1),
+	}}
+	w := sessionWithWorkLabel(t, gh, tmux)
+	w.mise = &boxMise{installed: []string{"claude"}}
+
+	_, stderr, code := runLoopRun(t, w, "42", "--repo", "smith")
+
+	if code == 0 || !strings.Contains(stderr, "agent codex is not installed") || len(tmux.calls) != 0 {
+		t.Errorf("loop run --repo exited %d, stderr %q, tmux %q; want missing codex reported before session setup", code, stderr, tmux.calls)
+	}
 }
 
 func TestLoopRunRefusesATasksPresetLabelsBeforeSettingUpTheWorkBranch(t *testing.T) {

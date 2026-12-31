@@ -431,9 +431,9 @@ func TestRunGoesByTheTrackerWhenAnAgentExitsWithAFailure(t *testing.T) {
 
 func loopOn(t *testing.T, b *board, launcher loop.Launcher) loop.Loop {
 	t.Helper()
-	choice, err := preset.Choose(repofile.File{}, preset.Flags{})
+	choice, err := preset.Choose(repofile.File{Presets: map[string]repofile.Preset{"default": {Agent: "claude"}}, Roles: map[string]string{"work": "default"}}, preset.Flags{})
 	if err != nil {
-		t.Fatalf("Choose(no repo file, no flags) error = %v", err)
+		t.Fatalf("Choose(claude work preset, no flags) error = %v", err)
 	}
 	return loop.Loop{Tracker: b, Launcher: launcher, Bench: trees{}, Presets: choice, Prompt: "{{TASK_NUMBER}}", Progress: io.Discard, Limits: loop.DefaultLimits()}
 }

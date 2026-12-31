@@ -7,7 +7,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/byranZA/smith/internal/agent"
 	"github.com/byranZA/smith/internal/repofile"
 )
 
@@ -37,7 +36,8 @@ func newRepoInitCmd(resolve homeResolver, git repofile.Runner, workdir workdirRe
 		Short:       "Scaffold the repo file with a commented starter",
 		Long: `Write a commented starter repo file, .smith/repo.yaml, at the root of the git
 repo smith is run from, unless one is already there. It holds one preset,
-filled in from the flags, with the work role pointed at it.
+filled in from the flags, with the work role pointed at it. Choose the agent
+with --agent for a new repo file. You can omit it when the file exists.
 
 It then offers to add a line pointing at the repo guide to the repo's agent
 instruction files, AGENTS.md and CLAUDE.md, naming the files it will touch.
@@ -48,7 +48,7 @@ With nobody at the terminal the question is not asked: the line and the command
 that would add it are printed instead, and --yes adds it.
 
 ` + exits(0, 1),
-		Example: `  smith repo init
+		Example: `  smith repo init --agent claude
   smith repo init --agent codex --effort high`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -74,7 +74,7 @@ that would add it are printed instead, and --yes adds it.
 			return offerPointer(cmd, repo, term)
 		},
 	}
-	cmd.Flags().StringVar(&values.Agent, "agent", agent.Default, "the agent of the starter's preset, which is named for it")
+	cmd.Flags().StringVar(&values.Agent, "agent", "", "the agent of the starter's preset (required for a new repo file)")
 	cmd.Flags().StringVar(&values.Model, "model", "", "the model of the starter's preset")
 	cmd.Flags().StringVar(&values.Effort, "effort", "", "the effort of the starter's preset (low, medium, high)")
 	return cmd

@@ -44,7 +44,7 @@ func TestLoopRunWarnsBeforeAnyAgentRunsOfAWorkBranchBehindItsBase(t *testing.T) 
 			gh := &fakeTracker{issues: map[string]string{"42": specJSON(43), "43": taskJSON(43, "OPEN", "ready-for-agent")}}
 			claude := &fakeAgent{gh: gh}
 
-			_, stderr, code := runLoopRun(t, loopWiring{gh: gh, launcher: claude, lookPath: onPath, bench: lagging(workbench.Lag{Base: "main", Commits: tc.commits})}, "42")
+			_, stderr, code := runLoopRun(t, loopWiring{gh: gh, launcher: claude, lookPath: onPath, bench: lagging(workbench.Lag{Base: "main", Commits: tc.commits})}, "42", "--agent", "claude")
 
 			first, _, _ := strings.Cut(stderr, "\n")
 			if code != 0 || first != tc.want || !slices.Equal(branchWarnings(stderr), []string{tc.want}) || !slices.Equal(claude.handed, []string{"43"}) {
@@ -64,7 +64,7 @@ func TestLoopRunDoesNotWarnOfAWorkBranchNotBehindItsBase(t *testing.T) {
 			t.Parallel()
 			gh := &fakeTracker{issues: map[string]string{"42": specJSON(43), "43": taskJSON(43, "OPEN", "ready-for-agent")}}
 
-			_, stderr, code := runLoopRun(t, loopWiring{gh: gh, launcher: &fakeAgent{gh: gh}, lookPath: onPath, bench: lagging(lag)}, "42")
+			_, stderr, code := runLoopRun(t, loopWiring{gh: gh, launcher: &fakeAgent{gh: gh}, lookPath: onPath, bench: lagging(lag)}, "42", "--agent", "claude")
 
 			if code != 0 || len(branchWarnings(stderr)) != 0 {
 				t.Errorf("exit %d, stderr %q; want 0 and no warning", code, stderr)
@@ -79,7 +79,7 @@ func TestLoopRunWarnsThatTheBehindCheckCouldNotRunAndCarriesOn(t *testing.T) {
 	claude := &fakeAgent{gh: gh}
 	lag := workbench.Lag{Base: "main", Err: errors.New("fetch origin's main: could not read from remote")}
 
-	_, stderr, code := runLoopRun(t, loopWiring{gh: gh, launcher: claude, lookPath: onPath, bench: lagging(lag)}, "42")
+	_, stderr, code := runLoopRun(t, loopWiring{gh: gh, launcher: claude, lookPath: onPath, bench: lagging(lag)}, "42", "--agent", "claude")
 
 	want := "smith: warning: could not check whether work branch smith/42-the-loop is behind origin/main: fetch origin's main: could not read from remote"
 	first, _, _ := strings.Cut(stderr, "\n")
