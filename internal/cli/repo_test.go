@@ -89,8 +89,11 @@ func TestRepoInitReportsAnExistingRepoFileAsLeftAlone(t *testing.T) {
 	writeFile(t, path, "push: false\n")
 
 	stdout, stderr, code := runRepoInit(t, root, root, t.TempDir())
-	if code != 0 || readFile(t, path) != "push: false\n" {
-		t.Fatalf("repeat repo init exited %d, stderr %q, want success with the repo file intact", code, stderr)
+	if code != 0 {
+		t.Fatalf("repeat repo init exited %d, stderr %q, want exit code 0", code, stderr)
+	}
+	if got := readFile(t, path); got != "push: false\n" {
+		t.Errorf("repeat repo init left %s = %q, want %q", path, got, "push: false\n")
 	}
 
 	want := "left alone " + path + "\ncreated " + filepath.Join(root, ".smith", "README.md") + "\n"
