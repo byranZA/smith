@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -86,18 +88,19 @@ func TestRepoInitAnsweringYesAppendsTheLineToThePlannedFiles(t *testing.T) {
 			if !strings.HasSuffix(stdout, report) {
 				t.Errorf("repo init stdout = %q, want suffix %q", stdout, report)
 			}
-			for path, want := range tt.want {
-				if got := readFile(t, filepath.Join(root, path)); got != want {
-					t.Errorf("repo init %s = %q, want %q", path, got, want)
-				}
-			}
+			got := make(map[string]string)
 			for _, path := range []string{"AGENTS.md", "CLAUDE.md", nested} {
-				if _, ok := tt.want[path]; ok {
+				b, err := os.ReadFile(filepath.Join(root, path))
+				if errors.Is(err, os.ErrNotExist) {
 					continue
 				}
-				if _, err := os.Stat(filepath.Join(root, path)); !os.IsNotExist(err) {
-					t.Errorf("repo init stat %s = %v, want missing", path, err)
+				if err != nil {
+					t.Fatal(err)
 				}
+				got[path] = string(b)
+			}
+			if !maps.Equal(got, tt.want) {
+				t.Errorf("repo init with %q left instruction files %q, want %q", tt.files, got, tt.want)
 			}
 		})
 	}
