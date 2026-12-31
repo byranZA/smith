@@ -99,6 +99,28 @@ func TestRepoInitReportsAnExistingRepoFileAsLeftAlone(t *testing.T) {
 	}
 }
 
+func TestRepeatRepoInitRejectsInvalidEffortBeforeWritingAnything(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	path := filepath.Join(root, ".smith", "repo.yaml")
+	writeFile(t, path, "push: false\n")
+
+	home := config.NewHome(t.TempDir())
+	cmd := newRepoCmd(func() (config.Home, error) { return home, nil }, toplevelGit{root: root}, func() (string, error) { return root, nil }, nil)
+	_, stderr, code := underRootWith(t, cmd, "repo", "init", "--effort", "nonsense", "--yes")
+	if code != 1 || !strings.Contains(stderr, "effort") || !strings.Contains(stderr, "nonsense") {
+		t.Errorf("repo init --effort nonsense --yes exited %d, stderr %q, want an error naming the invalid effort", code, stderr)
+	}
+	if got := readFile(t, path); got != "push: false\n" {
+		t.Errorf("repo init --effort nonsense --yes left repo.yaml = %q, want %q", got, "push: false\n")
+	}
+	for _, name := range []string{".smith/README.md", "AGENTS.md"} {
+		if _, err := os.Stat(filepath.Join(root, name)); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("repo init --effort nonsense --yes left %s (stat error %v), want no file", name, err)
+		}
+	}
+}
+
 func TestRepoInitFillsInTheFlags(t *testing.T) {
 	root := t.TempDir()
 

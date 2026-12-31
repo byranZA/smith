@@ -40,10 +40,9 @@ type Outcome struct {
 	Created bool
 }
 
-// Scaffold writes a commented starter repo file into repo, with one preset
-// filled from values and the work role on it, and the repo guide beside it.
-// Each is written only if absent, and the outcomes name the repo file then the
-// repo guide. A new file requires an agent and a valid starter.
+// Scaffold writes the missing files and returns outcomes for the repo file
+// then the guide. Effort must be valid even on repeat init, but only a new
+// repo file requires an agent for the starter work preset.
 func Scaffold(repo Repo, values Preset) ([]Outcome, error) {
 	file := Outcome{Path: repo.Path()}
 	if values.Agent == "" {
@@ -53,6 +52,9 @@ func Scaffold(repo Repo, values Preset) ([]Outcome, error) {
 		}
 		if err != nil {
 			return nil, fmt.Errorf("check repo file %s: %w", file.Path, err)
+		}
+		if _, err := agent.ParseEffort(values.Effort); err != nil {
+			return nil, fmt.Errorf("scaffold repo file: %w", err)
 		}
 	} else {
 		content, err := render(values)
