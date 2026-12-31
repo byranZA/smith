@@ -36,6 +36,12 @@ func TestRepoInitAnsweringYesAppendsTheLineToThePlannedFiles(t *testing.T) {
 			map[string]string{"AGENTS.md": "a\n" + pointerLine, "CLAUDE.md": "c\n" + pointerLine, nested: "n\r\n" + pointerLine},
 		},
 		{
+			"root CLAUDE.md only",
+			map[string]string{"CLAUDE.md": "c"},
+			"CLAUDE.md",
+			map[string]string{"CLAUDE.md": "c\n" + pointerLine},
+		},
+		{
 			"imports without AGENTS.md",
 			map[string]string{"CLAUDE.md": "@AGENTS.md", nested: "@./AGENTS.md\n"},
 			"CLAUDE.md and .claude/CLAUDE.md",
@@ -85,9 +91,12 @@ func TestRepoInitAnsweringYesAppendsTheLineToThePlannedFiles(t *testing.T) {
 					t.Errorf("repo init %s = %q, want %q", path, got, want)
 				}
 			}
-			if _, ok := tt.want["AGENTS.md"]; !ok {
-				if _, err := os.Stat(filepath.Join(root, "AGENTS.md")); !os.IsNotExist(err) {
-					t.Errorf("repo init stat AGENTS.md = %v, want missing", err)
+			for _, path := range []string{"AGENTS.md", "CLAUDE.md", nested} {
+				if _, ok := tt.want[path]; ok {
+					continue
+				}
+				if _, err := os.Stat(filepath.Join(root, path)); !os.IsNotExist(err) {
+					t.Errorf("repo init stat %s = %v, want missing", path, err)
 				}
 			}
 		})
