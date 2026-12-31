@@ -44,6 +44,12 @@ func TestRepoInitAnsweringYesAppendsTheLineToThePlannedFiles(t *testing.T) {
 			map[string]string{"CLAUDE.md": "c\n" + pointerLine},
 		},
 		{
+			"nested CLAUDE.md only",
+			map[string]string{nested: "n"},
+			nested,
+			map[string]string{nested: "n\n" + pointerLine},
+		},
+		{
 			"imports without AGENTS.md",
 			map[string]string{"CLAUDE.md": "@AGENTS.md", nested: "@./AGENTS.md\n"},
 			"CLAUDE.md and .claude/CLAUDE.md",
