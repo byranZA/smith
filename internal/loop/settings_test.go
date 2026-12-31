@@ -97,7 +97,7 @@ func TestResolveSettingsRefusesWhatNoAgentCanRun(t *testing.T) {
 		flags preset.Flags
 		want  string
 	}{
-		{"an unknown agent as a flag", preset.Flags{Agent: "gemini"}, `--agent: unknown agent "gemini": known agents are claude, codex, pi`},
+		{"an unknown agent as a flag", preset.Flags{Agent: "gemini"}, `--agent: unknown agent "gemini": known agents are agy, claude, codex, pi`},
 		{"an effort off the scale as a flag", preset.Flags{Effort: "extreme"}, `--effort: unknown effort "extreme": the scale is low, medium, high`},
 	}
 	for _, tt := range tests {

@@ -21,6 +21,9 @@ type Command struct {
 	// Attached commands read the operator's terminal and own it until they
 	// exit; the rest read no input.
 	Attached bool
+	// LoginFailure opts into copying login output in memory and diagnoses a
+	// failed login from stdout followed by stderr. It returns "" for an unknown cause.
+	LoginFailure func(output string) string
 	// HoldStderr keeps an unattended command's stderr from the operator unless
 	// the command fails, for agents whose activity stream on it is noise.
 	HoldStderr bool
@@ -37,6 +40,8 @@ type Options struct {
 
 // Adapter knows how to run one coding-agent CLI.
 type Adapter interface {
+	// SupportsBuiltinReview reports whether the agent can run smith's built-in review prompt.
+	SupportsBuiltinReview() bool
 	// Unattended returns the command that runs the agent headless and fully
 	// autonomous on prompt, asking the operator nothing.
 	Unattended(prompt string, opts Options) Command
@@ -50,6 +55,7 @@ const Default = "claude"
 
 // adapters is every agent smith knows, by the name configuration uses for it.
 var adapters = map[string]Adapter{
+	"agy":    agy{},
 	"claude": claude{},
 	"codex":  codex{},
 	"pi":     pi{},
@@ -84,113 +90,19 @@ func Known() []string {
 	return names
 }
 
-// claude is the adapter for Anthropic's Claude Code CLI.
-type claude struct{}
-
-// Unattended runs claude headless in auto permission mode, so it asks for no
-// approval.
-// claude's own --effort scale includes smith's, so effort passes through.
-func (c claude) Unattended(prompt string, opts Options) Command {
-	args := append([]string{"--permission-mode", "auto"}, c.options(opts)...)
-	return Command{
-		Name: "claude",
-		Args: append(args, "--print", prompt),
+// modelFlags passes the model verbatim when set.
+func (o Options) modelFlags() []string {
+	if o.Model == "" {
+		return nil
 	}
+	return []string{"--model", o.Model}
 }
 
-// Interactive runs claude's own interface on the operator's terminal with
-// prompt as its first message, leaving approvals to the operator.
-func (c claude) Interactive(prompt string, opts Options) Command {
-	return Command{
-		Name:     "claude",
-		Args:     append(c.options(opts), prompt),
-		Attached: true,
-	}
-}
-
-// options are claude's flags for the model and effort opts set, in claude's
-// own terms: the model verbatim, and an --effort scale that includes smith's.
-func (claude) options(opts Options) []string {
-	var args []string
-	if opts.Model != "" {
-		args = append(args, "--model", opts.Model)
-	}
-	if opts.Effort != "" {
-		args = append(args, "--effort", string(opts.Effort))
-	}
-	return args
-}
-
-// codex is the adapter for OpenAI's Codex CLI.
-type codex struct{}
-
-// Unattended runs codex exec with --yolo, which bypasses every approval and
-// the sandbox, so it asks the operator nothing. Its activity stream, on stderr,
-// is held back unless the run fails; its final message, on stdout, is shown.
-func (c codex) Unattended(prompt string, opts Options) Command {
-	args := append([]string{"exec", "--yolo"}, c.options(opts)...)
-	return Command{
-		Name:       "codex",
-		Args:       append(args, prompt),
-		HoldStderr: true,
-	}
-}
-
-// Interactive runs codex's own interface on the operator's terminal with
-// prompt as its first message, leaving approvals to the operator.
-func (c codex) Interactive(prompt string, opts Options) Command {
-	return Command{
-		Name:     "codex",
-		Args:     append(c.options(opts), prompt),
-		Attached: true,
-	}
-}
-
-// options are codex's flags for the model and effort opts set, in codex's
-// own terms: the model verbatim, and its model_reasoning_effort setting, whose
-// scale includes smith's.
-func (codex) options(opts Options) []string {
-	var args []string
-	if opts.Model != "" {
-		args = append(args, "--model", opts.Model)
-	}
-	if opts.Effort != "" {
-		args = append(args, "--config", fmt.Sprintf("model_reasoning_effort=%q", opts.Effort))
-	}
-	return args
-}
-
-// pi is the adapter for the pi coding agent.
-type pi struct{}
-
-// Unattended runs pi in print mode, which processes prompt and exits; pi has
-// no approval prompts to bypass.
-func (p pi) Unattended(prompt string, opts Options) Command {
-	return Command{
-		Name: "pi",
-		Args: append(p.options(opts), "--print", prompt),
-	}
-}
-
-// Interactive runs pi's own interface on the operator's terminal with prompt
-// as its first message.
-func (p pi) Interactive(prompt string, opts Options) Command {
-	return Command{
-		Name:     "pi",
-		Args:     append(p.options(opts), prompt),
-		Attached: true,
-	}
-}
-
-// options are pi's flags for the model and effort opts set, in pi's own
-// terms: the model verbatim, and a --thinking scale that includes smith's.
-func (pi) options(opts Options) []string {
-	var args []string
-	if opts.Model != "" {
-		args = append(args, "--model", opts.Model)
-	}
-	if opts.Effort != "" {
-		args = append(args, "--thinking", string(opts.Effort))
+// flags returns the model and effort flags for CLIs that accept effort as a separate value.
+func (o Options) flags(effortFlag string) []string {
+	args := o.modelFlags()
+	if o.Effort != "" {
+		args = append(args, effortFlag, string(o.Effort))
 	}
 	return args
 }

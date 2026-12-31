@@ -31,6 +31,22 @@ func runAuth(t *testing.T, attended bool, ssh *fakeSSHRelay, execer *fakeExec, a
 	return errBuf.String(), code
 }
 
+func TestMachineAuthHelpNamesAgyLoginAndExplainsUnreadableStatus(t *testing.T) {
+	t.Parallel()
+	root := newRootCmd()
+	root.SetArgs([]string{"machine", "auth", "--help"})
+	var out bytes.Buffer
+	root.SetOut(&out)
+	if err := root.Execute(); err != nil {
+		t.Fatalf("machine auth --help: %v", err)
+	}
+	for _, want := range []string{"smith machine auth dev agy", "agy login --no-browser", "skips unreadable"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("machine auth --help lacks %q", want)
+		}
+	}
+}
+
 func TestMachineAuthHelpScopesCredentialPrecedenceToClaude(t *testing.T) {
 	t.Parallel()
 	root := newRootCmd()
@@ -54,35 +70,45 @@ func TestMachineAuthHelpScopesCredentialPrecedenceToClaude(t *testing.T) {
 
 func TestMachineAuthHandsTheTerminalToTheBoxLogin(t *testing.T) {
 	t.Parallel()
-	execer := &fakeExec{}
+	for _, name := range []string{"claude", "agy"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			execer := &fakeExec{}
 
-	stderr, code := runAuth(t, true, &fakeSSHRelay{}, execer, "dev", "claude")
+			stderr, code := runAuth(t, true, &fakeSSHRelay{}, execer, "dev", name)
 
-	if code != 0 {
-		t.Fatalf("exit = %d, want 0 (stderr: %s)", code, stderr)
-	}
-	line := execer.line(t)
-	for _, want := range []string{"ssh", "-t", "smith@100.92.14.7", "/usr/local/bin/smith", "'machine' 'agent-login' 'claude'"} {
-		if !strings.Contains(line, want) {
-			t.Errorf("exec argv = %q, want it to contain %q", line, want)
-		}
+			if code != 0 {
+				t.Fatalf("exit = %d, want 0 (stderr: %s)", code, stderr)
+			}
+			line := execer.line(t)
+			for _, want := range []string{"ssh", "-t", "smith@100.92.14.7", "/usr/local/bin/smith", "'machine' 'agent-login' '" + name + "'"} {
+				if !strings.Contains(line, want) {
+					t.Errorf("exec argv = %q, want it to contain %q", line, want)
+				}
+			}
+		})
 	}
 }
 
 func TestMachineAuthWithNoTerminalIsAUsageErrorAndRunsNothing(t *testing.T) {
 	t.Parallel()
-	ssh, execer := &fakeSSHRelay{}, &fakeExec{}
+	for _, name := range []string{"claude", "agy"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ssh, execer := &fakeSSHRelay{}, &fakeExec{}
 
-	stderr, code := runAuth(t, false, ssh, execer, "dev", "claude")
+			stderr, code := runAuth(t, false, ssh, execer, "dev", name)
 
-	if code != 1 {
-		t.Errorf("exit = %d, want 1", code)
-	}
-	if !strings.Contains(stderr, "no terminal is attached") {
-		t.Errorf("stderr = %q, want it to say no terminal is attached", stderr)
-	}
-	if len(ssh.calls) != 0 || len(execer.calls) != 0 {
-		t.Errorf("ssh %v, exec %v, want nothing launched", ssh.calls, execer.calls)
+			if code != 1 {
+				t.Errorf("exit = %d, want 1", code)
+			}
+			if !strings.Contains(stderr, "no terminal is attached") {
+				t.Errorf("stderr = %q, want it to say no terminal is attached", stderr)
+			}
+			if len(ssh.calls) != 0 || len(execer.calls) != 0 {
+				t.Errorf("ssh %v, exec %v, want nothing launched", ssh.calls, execer.calls)
+			}
+		})
 	}
 }
 

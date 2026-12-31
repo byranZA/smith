@@ -3,6 +3,8 @@ package cli
 import (
 	"bytes"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -66,6 +68,152 @@ func TestSetupWithNoTerminalListsSignInsAndNamesTheAuthCommandPerMissingAgent(t 
 	}
 	if strings.Contains(stdout, "machine auth dev codex") {
 		t.Errorf("stdout = %q, want no command for the agent already signed in", stdout)
+	}
+}
+
+func signedOutAgy165OnBoxAndRepo(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("PATH", dir+":/bin")
+	const mise = `#!/bin/sh
+test "$1" = --cd && test "$2" = "$HOME" || exit 2
+shift 4
+exec "$@"
+`
+	if err := os.WriteFile(filepath.Join(dir, "mise"), []byte(mise), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	const script = `#!/bin/sh
+test "$*" = "login --status" || exit 2
+echo "Error: not signed in; run 'agy login' to sign in" >&2
+exit 1
+`
+	if err := os.WriteFile(filepath.Join(dir, "agy"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	staged := stagedAgentLogins(stageBox(t, `tools: {agy: latest}
+repos:
+  - url: https://forge.test/project.git
+    tools: {agy: latest}
+`, nil))
+	return agySetupStatus(t, staged, runStatusCommand)
+}
+
+func TestSetupOnATerminalOffersLoginOnceForAgy165SignedOutOnBoxAndRepo(t *testing.T) {
+	response := signedOutAgy165OnBoxAndRepo(t)
+	stdout, stderr, box, code := runSetupSigningIn(t, true, response)
+	if code != 0 || len(box.logins()) != 1 || strings.Contains(stdout, "smith machine auth dev agy") {
+		t.Errorf("terminal setup = (%q, %q, %v, %d), want one login offer and success", stdout, stderr, box.logins(), code)
+	}
+}
+
+func TestUnattendedSetupNamesTheAuthCommandForAgy165SignedOutOnBoxAndRepo(t *testing.T) {
+	checkUnattendedAgySetup(t, signedOutAgy165OnBoxAndRepo(t))
+}
+
+func TestUnattendedSetupNamesTheAuthCommandForRepoOnlyAgy(t *testing.T) {
+	box := repoOnlyAgy(t, signedOutAgy)
+	checkUnattendedAgySetup(t, agySetupStatus(t, box, runStatusCommand))
+}
+
+func TestMissingRepoOnlyAgyReportsUnreadable(t *testing.T) {
+	box := repoOnlyAgy(t, signedOutAgy)
+	if err := os.Remove(filepath.Join("code", "project", "agy")); err != nil {
+		t.Fatal(err)
+	}
+	got := agySetupStatus(t, box, runStatusCommand)
+	if want := `[{"name":"agy","method":"unreadable"}]` + "\n"; got != want {
+		t.Errorf("agent-status for missing agy = %q, want %q", got, want)
+	}
+}
+
+const signedOutAgy = `#!/bin/sh
+test "$*" = "login --status" || exit 2
+echo "Error: not signed in; run 'antigravity login' to sign in" >&2
+exit 1
+`
+
+// repoOnlyAgy exposes the stand-in CLI only through the declaring repo's mise environment.
+func repoOnlyAgy(t *testing.T, script string) stagedLogins {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("PATH", home+":/bin")
+	t.Chdir(home)
+	repo := filepath.Join(home, "code", "project")
+	if err := os.MkdirAll(repo, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	const mise = `#!/bin/sh
+test "$1" = --cd && test "$3" = exec && test "$4" = -- || exit 2
+cd "$2" || exit 2
+shift 4
+PATH="$PWD:$PATH"
+exec "$@"
+`
+	if err := os.WriteFile(filepath.Join(home, "mise"), []byte(mise), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "agy"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	root := stageBox(t, `tools: {gh: latest}
+repos:
+  - url: https://forge.test/other.git
+  - url: https://forge.test/project.git
+    tools: {agy: 1.6.1}
+`, []byte(`{"access":"public","terminal":"tmux","workspace":"~/code"}`))
+	return stagedAgentLogins(root)
+}
+
+func agySetupStatus(t *testing.T, staged stagedLogins, status statusRunner) string {
+	t.Helper()
+	var response bytes.Buffer
+	cmd := newAgentStatusCmd(staged, status)
+	cmd.SetOut(&response)
+	cmd.SetArgs(nil)
+	if err := cmd.ExecuteContext(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	return response.String()
+}
+
+func checkUnattendedAgySetup(t *testing.T, response string) {
+	t.Helper()
+	stdout, stderr, box, code := runSetupSigningIn(t, false, response)
+	if code != 0 || len(box.logins()) != 0 {
+		t.Fatalf("setup exit = %d, logins = %v, stderr = %q, want success without login", code, box.logins(), stderr)
+	}
+	if want := "sign agy in later: smith machine auth dev agy\n"; strings.Count(stdout, want) != 1 {
+		t.Errorf("setup stdout = %q, want %q once", stdout, want)
+	}
+}
+
+func TestSetupOffersAgyLoginOnlyForSignedOutStatus(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		method, line string
+		logins       int
+	}{
+		{"none", "", 1},
+		{"login", "agy: signed in", 0},
+		{"unreadable", "agy: sign-in could not be read", 0},
+	} {
+		t.Run(tt.method, func(t *testing.T) {
+			t.Parallel()
+
+			response := `[{"name":"agy","method":"` + tt.method + `"}]`
+			stdout, stderr, box, code := runSetupSigningIn(t, true, response)
+			if code != 0 || len(box.logins()) != tt.logins {
+				t.Fatalf("setup exit = %d, logins = %v, stderr = %q, want success with %d offers", code, box.logins(), stderr, tt.logins)
+			}
+			if !strings.Contains(stdout, tt.line) || strings.Contains(stdout, "smith machine auth dev agy") {
+				t.Errorf("setup stdout = %q, want %q without a later login command", stdout, tt.line)
+			}
+		})
 	}
 }
 

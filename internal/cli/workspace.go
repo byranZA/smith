@@ -24,7 +24,12 @@ type stagedResolver func(inv hint.Invocation) (blueprint.Blueprint, error)
 // untouched so it keeps the exit code its kind is owed — the refusals are
 // inherited from the staged-config contract, never redefined here.
 func stagedBlueprint(inv hint.Invocation) (blueprint.Blueprint, error) {
-	b, err := staging.Load(staging.Root, inv)
+	return stagedBlueprintIn(staging.Root, inv)
+}
+
+// stagedBlueprintIn reads the blueprint staged under root.
+func stagedBlueprintIn(root string, inv hint.Invocation) (blueprint.Blueprint, error) {
+	b, err := staging.Load(root, inv)
 	if err != nil {
 		return blueprint.Blueprint{}, fmt.Errorf("read the blueprint staged on this box: %w", err)
 	}

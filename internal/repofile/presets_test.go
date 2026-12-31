@@ -62,8 +62,12 @@ func TestParseValidatesEveryPresetWhetherOrNotItIsUsed(t *testing.T) {
 		want         []blueprint.Finding
 	}{
 		{"valid", "fast: {agent: claude, effort: low}", nil},
+		{"agy effort off the scale", "fast: {agent: agy, effort: xhigh}", []blueprint.Finding{
+			{Line: 3, Path: "presets.fast.effort", Message: `unknown effort "xhigh": the scale is low, medium, high`},
+		}},
+		{"agy", "fast: {agent: agy, model: example-model, effort: medium}", nil},
 		{"unknown agent", "fast: {agent: cursor, effort: low}", []blueprint.Finding{
-			{Line: 3, Path: "presets.fast.agent", Message: `unknown agent "cursor": known agents are claude, codex, pi`},
+			{Line: 3, Path: "presets.fast.agent", Message: `unknown agent "cursor": known agents are agy, claude, codex, pi`},
 		}},
 		{"effort off the scale", "fast: {agent: claude, effort: maximum}", []blueprint.Finding{
 			{Line: 3, Path: "presets.fast.effort", Message: `unknown effort "maximum": the scale is low, medium, high`},
@@ -75,7 +79,7 @@ func TestParseValidatesEveryPresetWhetherOrNotItIsUsed(t *testing.T) {
 			{Line: 3, Path: "presets.a b", Message: `preset name "a b" may hold only lowercase letters, digits and hyphens`},
 		}},
 		{"no agent", "fast: {effort: low}", []blueprint.Finding{
-			{Line: 3, Path: "presets.fast", Message: "a preset needs an agent: one of claude, codex, pi"},
+			{Line: 3, Path: "presets.fast", Message: "a preset needs an agent: one of agy, claude, codex, pi"},
 		}},
 	}
 	for _, tt := range tests {
@@ -143,7 +147,7 @@ func TestParseRefusesInvalidPresetsAndRolesSetThroughAMerge(t *testing.T) {
 	}
 	want := []blueprint.Finding{
 		{Line: 3, Path: "presets.Bad", Message: `preset name "Bad" may hold only lowercase letters, digits and hyphens`},
-		{Line: 3, Path: "presets.Bad.agent", Message: `unknown agent "cursor": known agents are claude, codex, pi`},
+		{Line: 3, Path: "presets.Bad.agent", Message: `unknown agent "cursor": known agents are agy, claude, codex, pi`},
 		{Line: 3, Path: "presets.Bad.effort", Message: `unknown effort "maximum": the scale is low, medium, high`},
 		{Line: 5, Path: "roles.audit", Message: `smith has no role "audit": the roles are work, review`},
 		{Line: 6, Path: "roles.work", Message: `role work names preset "missing", which presets does not define`},
@@ -163,7 +167,7 @@ func TestParseRefusesAnInvalidPresetMergedIntoThePresets(t *testing.T) {
 	if !errors.As(err, &verr) {
 		t.Fatalf("Parse(%q) error = %v, want a *blueprint.ValidationError", data, err)
 	}
-	want := []blueprint.Finding{{Line: 2, Path: "presets.fast.agent", Message: `unknown agent "cursor": known agents are claude, codex, pi`}}
+	want := []blueprint.Finding{{Line: 2, Path: "presets.fast.agent", Message: `unknown agent "cursor": known agents are agy, claude, codex, pi`}}
 	if !reflect.DeepEqual(verr.Findings, want) {
 		t.Errorf("Parse(%q) findings = %+v, want %+v", data, verr.Findings, want)
 	}

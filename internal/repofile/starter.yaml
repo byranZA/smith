@@ -7,9 +7,9 @@
 # https://github.com/byranZA/smith/blob/main/docs/loop.md#the-repo-file
 
 # The agent settings this repo runs on, each a named preset: the coding agent
-# (claude, codex or pi), the model it runs, passed to it verbatim, and how hard
-# it thinks (low, medium or high). A preset that leaves out its model or effort
-# leaves it to the agent's own default. Name presets as you like, in lowercase
+# (agy, claude, codex or pi), the model it runs, passed to it verbatim, and how
+# hard it thinks (low, medium or high). A preset that leaves out its model or
+# effort leaves it to the agent's own default. Name presets as you like, in lowercase
 # letters, digits and hyphens, and define as many as you need.
 presets:
   {{scalar .Agent}}:
@@ -32,7 +32,7 @@ roles:
   work: {{scalar .Agent}}
   # review runs once on the work branch when an unattended run closes the last
   # task, and files what it finds as tasks. Unset, nothing is reviewed.
-{{- if eq .Agent "pi"}}
+{{- if not (supportsBuiltinReview .Agent)}}
   # Pi needs a custom review prompt in .smith/review.md because the
   # built-in prompt requires subagents.
 {{- else}}

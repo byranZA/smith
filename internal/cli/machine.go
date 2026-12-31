@@ -20,6 +20,7 @@ import (
 	"github.com/byranZA/smith/internal/marker"
 	"github.com/byranZA/smith/internal/provider"
 	"github.com/byranZA/smith/internal/shipped"
+	"github.com/byranZA/smith/internal/staging"
 	"github.com/byranZA/smith/internal/status"
 	"github.com/byranZA/smith/internal/tailscale"
 )
@@ -44,8 +45,8 @@ func newMachineCmd(resolve homeResolver, exec connection.Exec, dialer connection
 		newRenameCmd(resolve, exec),
 		newForgetCmd(resolve),
 		newStageConfigCmd(),
-		newAgentStatusCmd(stagedBlueprint, signIn.status),
-		newAgentLoginCmd(stagedBlueprint, signIn.login, signIn.status, signIn.term, clock),
+		newAgentStatusCmd(stagedAgentLogins(staging.Root), signIn.status),
+		newAgentLoginCmd(stagedAgentLogins(staging.Root), signIn.login, signIn.status, signIn.term, clock),
 	)
 	return cmd
 }

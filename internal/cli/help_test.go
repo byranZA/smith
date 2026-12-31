@@ -168,6 +168,22 @@ func TestHelpAgentsPrintsTheGuideAndMapsEveryVerbAndCode(t *testing.T) {
 	}
 }
 
+func TestAgentGuideExplainsAgySelectionAndAuthority(t *testing.T) {
+	t.Parallel()
+	root := newRootCmd()
+	root.SetArgs([]string{"help", "agents"})
+	var out bytes.Buffer
+	root.SetOut(&out)
+	if err := root.Execute(); err != nil {
+		t.Fatalf("help agents: %v", err)
+	}
+	for _, want := range []string{"--agent agy", "smith machine auth dev agy", "--dangerously-skip-permissions", "write files", "run shell commands"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("smith help agents lacks %q", want)
+		}
+	}
+}
+
 func TestHelpAgentsShowsHowToChooseTheStarterPresetAgent(t *testing.T) {
 	t.Parallel()
 	root := newRootCmd()

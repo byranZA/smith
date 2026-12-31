@@ -43,3 +43,13 @@ smith held no agent credential. The docs told the operator to run `claude setup-
 - Turning on codex device auth is a setting in the operator's ChatGPT account, so smith prints how to enable it when `--device-auth` fails. The wording waits on a check against a real account.
 - `loginExpiresAt` needs claude v2.1.318 or later. An older claude shows "end unknown" and is not gated.
 - smith has no daemon, so a login that lapses between commands surfaces at the next smith command or as an agent failure.
+
+## Amendment on 2026-12-30 — Google Antigravity
+
+[Google's Antigravity terms, sections 4 and 6](https://antigravity.google/terms/), read on 2026-12-30, permit another harness to call the unmodified CLI through supported interfaces, including headless mode. They prohibit using Antigravity OAuth credentials outside its runtime, turning the harness into a raw model proxy and sharing individual entitlements across users. The operator remains responsible for what the agent can access and for supervising production use.
+
+smith delegates whole tasks and reviews to `agy`. The operator signs in on the box through [`agy login --no-browser`](https://antigravity.google/docs/cli/reference/). Only the official CLI handles the Google authorization code and manages OAuth credentials. smith never copies a Google login between machines or uses it to call a model directly.
+
+smith reads `agy login --status` and reports a recognised Google OAuth login with no known end date, a recognised signed-out response, or an unreadable status. It discards the account identifier. Other sign-in methods remain unreadable until smith recognises them.
+
+Login commands inherit the terminal directly by default so smith need not buffer sign-in URLs. Only an adapter that diagnoses a specific login failure opts into copying terminal output in memory. Codex needs that copy for its device authentication timeout. Claude and agy do not.

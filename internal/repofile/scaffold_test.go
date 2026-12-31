@@ -153,6 +153,20 @@ func TestTheUneditedStarterRunsTheWorkRoleOnClaudeAlone(t *testing.T) {
 	}
 }
 
+func TestPiStarterExplainsHowToEnableReview(t *testing.T) {
+	t.Parallel()
+	repo := locate(t, t.TempDir())
+	scaffold(t, repo, repofile.Preset{Agent: "pi"})
+	data, err := os.ReadFile(repo.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = "Pi needs a custom review prompt in .smith/review.md"
+	if !strings.Contains(string(data), want) {
+		t.Errorf("Scaffold(pi) = %q, want guidance containing %q", data, want)
+	}
+}
+
 func TestStarterExamplesLoadForTheSelectedAgent(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -161,6 +175,7 @@ func TestStarterExamplesLoadForTheSelectedAgent(t *testing.T) {
 	}{
 		{"default", "", "claude", map[string]string{"work": "claude", "review": "claude"}},
 		{"claude", "claude", "claude", map[string]string{"work": "claude", "review": "claude"}},
+		{"agy", "agy", "agy", map[string]string{"work": "agy", "review": "agy"}},
 		{"codex", "codex", "codex", map[string]string{"work": "codex", "review": "codex"}},
 		{"pi", "pi", "pi", map[string]string{"work": "pi"}},
 	}
@@ -172,6 +187,9 @@ func TestStarterExamplesLoadForTheSelectedAgent(t *testing.T) {
 			data, err := os.ReadFile(repo.Path())
 			if err != nil {
 				t.Fatal(err)
+			}
+			if !strings.Contains(string(data), "agy, claude, codex or pi") {
+				t.Errorf("Scaffold(%q) = %q, want the agent list %q", tt.agent, data, "agy, claude, codex or pi")
 			}
 			example := regexp.MustCompile(`(?m)^( *)# ((?:  )*[a-z_]+:(?: |$))`).ReplaceAll(data, []byte("$1$2"))
 

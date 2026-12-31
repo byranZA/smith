@@ -65,6 +65,24 @@ func readFile(t *testing.T, path string) string {
 	return string(data)
 }
 
+func TestPersonalStarterOffersAgyAsAnOptInTool(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	scaffold(t, dir)
+	path := filepath.Join(dir, "blueprints", "personal.yaml")
+	data := readFile(t, path)
+	if !strings.Contains(data, "#   agy: latest\n") {
+		t.Fatal("personal starter lacks the commented agy tool example")
+	}
+	b, _, err := config.Load(config.NewHome(dir), starter.Blueprint)
+	if err != nil {
+		t.Fatalf("Load(personal) = %v, want nil", err)
+	}
+	if len(b.Tools) != 0 {
+		t.Errorf("Load(personal) tools = %v, want none", b.Tools)
+	}
+}
+
 func TestPersonalBlueprintExplainsAgentCredentials(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

@@ -290,27 +290,53 @@ func TestLoopRunRefusesAReviewOnPiWithoutAnEjectedPromptBeforeAnyAgentRuns(t *te
 	}
 }
 
-func TestLoopRunDoesNotStopAReviewOnPiWithAnEjectedPromptOrNoReview(t *testing.T) {
+func TestLoopRunSendsPiTheEjectedReviewPrompt(t *testing.T) {
+	t.Parallel()
+
+	gh := &fakeTracker{issues: map[string]string{"42": specJSON(43), "43": taskJSON(43, "CLOSED", "ready-for-agent")}}
+	launcher := &recordingAgent{fakeAgent: fakeAgent{gh: gh}}
+	file := strings.Replace(opusRepoFile, "presets:\n", piPreset, 1) + "  review: pirev\nlimits:\n  task_attempts: 1\n"
+	w, _ := repoWith(t, gh, launcher, file)
+	findings := filepath.Join(t.TempDir(), "review-42.json")
+	w.bench = func(_ context.Context, _ string, req workbench.Request) (loop.Bench, workbench.Lag, error) {
+		return reviewingBench{benchAt: benchAt{branch: workbench.Branch(req.Number, req.Title)}, file: findings}, workbench.Lag{}, nil
+	}
+	ejectReviewPrompt(t, w, "Run our review skill; write {{FINDINGS_FILE}}.")
+
+	_, stderr, _ := runLoopRun(t, w, "42")
+
+	want := "Run our review skill; write " + findings + "."
+	if len(launcher.commands) != 1 || launcher.commands[0].Name != "pi" || !slices.Contains(launcher.commands[0].Args, want) {
+		t.Errorf("loop run launched %+v, stderr %q, want pi with prompt %q", launcher.commands, stderr, want)
+	}
+}
+
+func TestLoopRunInteractiveIgnoresPiReviewCompatibility(t *testing.T) {
+	t.Parallel()
+
+	gh := &fakeTracker{issues: map[string]string{"42": specJSON(43), "43": taskJSON(43, "OPEN", "ready-for-agent")}}
+	launcher := &recordingAgent{fakeAgent: fakeAgent{gh: gh}}
+	w, _ := repoWith(t, gh, launcher, opusRepoFile+"  review: opus\n")
+
+	_, stderr, code := runLoopRun(t, w, "42", "--interactive", "--agent", "pi")
+
+	if code != 0 || len(launcher.commands) != 1 || launcher.commands[0].Name != "pi" || !launcher.commands[0].Attached {
+		t.Errorf("loop run --interactive --agent pi exited %d, stderr %q, commands %+v, want one attached pi run", code, stderr, launcher.commands)
+	}
+}
+
+func TestLoopRunSkipsPiReviewWithNoReview(t *testing.T) {
+	t.Parallel()
+
 	file := strings.Replace(opusRepoFile, "presets:\n", piPreset, 1) + "  review: pirev\n"
-	for name, eject := range map[string]bool{"an ejected prompt": true, "--no-review": false} {
-		t.Run(name, func(t *testing.T) {
-			gh := &fakeTracker{issues: map[string]string{"42": specJSON(43), "43": taskJSON(43, "OPEN", "ready-for-agent")}}
-			claude := &recordingAgent{fakeAgent: fakeAgent{gh: gh}}
-			w, _ := repoWith(t, gh, claude, file)
-			w.lookPath = onPath
-			var flags []string
-			if eject {
-				ejectReviewPrompt(t, w, "Run our review skill; write {{FINDINGS_FILE}}.\n")
-			} else {
-				flags = append(flags, "--no-review")
-			}
+	gh := &fakeTracker{issues: map[string]string{"42": specJSON(43), "43": taskJSON(43, "OPEN", "ready-for-agent")}}
+	launcher := &recordingAgent{fakeAgent: fakeAgent{gh: gh}}
+	w, _ := repoWith(t, gh, launcher, file)
 
-			_, stderr, code := runLoopRun(t, w, "42", flags...)
+	_, stderr, code := runLoopRun(t, w, "42", "--no-review")
 
-			if strings.Contains(stderr, "review.md") {
-				t.Errorf("exit %d, stderr %q; want the run not stopped for the review prompt", code, stderr)
-			}
-		})
+	if code != 0 || len(launcher.commands) != 1 || launcher.commands[0].Name != "claude" {
+		t.Errorf("loop run --no-review exited %d, stderr %q, commands %+v, want one claude run", code, stderr, launcher.commands)
 	}
 }
 

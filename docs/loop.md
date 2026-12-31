@@ -95,7 +95,7 @@ Two limits bound a run so it can be left alone, and a run has no cap on agent ru
 
 An agent that exits with a failure is reported, and the task is checked on the tracker as after any run: a task it closed lands, whatever the exit code. Whether the loop carries on depends on its attempts, as below.
 
-A run the agent CLI ends with a non-zero exit is an **agent failure**: it says the agent may be broken, not the task. When every attempt at a task is an agent failure, the run stops as `agent broken` instead of skipping it, so a dead credential or a broken agent install stops the run on its first task rather than handing every task of the spec to you. A launch that cannot start the agent at all, such as a binary missing from `PATH`, stops the run the same way on its first launch, counting no attempt. The task the run stops on is left as the next run should find it: its `smith:working` label is removed, it is not labelled `smith:failed`, handed to you or commented on, and its task worktree is kept. The stop report reads like `spec #42 stopped: the agent failed on every attempt at #44 (run claude: exit status 1); check that the agent runs on <hostname>`, the hostname marked unknown when it cannot be read. For an agent that signs in (`claude` or `codex`) the report adds a line naming the fix if the failure is a sign-in problem, such as `smith machine auth dev claude` ([the agent's credential](./blueprints.md#the-agents-credential)). A task with even one attempt that was not an agent failure, a clean exit that left it open or a SIGKILL, is skipped as usual. Tasks closed earlier in the run stay landed and pushed. `--interactive` is unchanged: it makes one attempt and never skips ([ADR-0020](./adr/0020-the-loop-stops-on-a-broken-agent.md)).
+A run the agent CLI ends with a non-zero exit is an **agent failure**: it says the agent may be broken, not the task. When every attempt at a task is an agent failure, the run stops as `agent broken` instead of skipping it, so a dead credential or a broken agent install stops the run on its first task rather than handing every task of the spec to you. A launch that cannot start the agent at all, such as a binary missing from `PATH`, stops the run the same way on its first launch, counting no attempt. The task the run stops on is left as the next run should find it: its `smith:working` label is removed, it is not labelled `smith:failed`, handed to you or commented on, and its task worktree is kept. The stop report reads like `spec #42 stopped: the agent failed on every attempt at #44 (run claude: exit status 1); check that the agent runs on <hostname>`, the hostname marked unknown when it cannot be read. For an agent that signs in (`agy`, `claude` or `codex`) the report adds a line naming the fix if the failure is a sign-in problem, such as `smith machine auth dev claude` ([the agent's credential](./blueprints.md#the-agents-credential)). A task with even one attempt that was not an agent failure, a clean exit that left it open or a SIGKILL, is skipped as usual. Tasks closed earlier in the run stay landed and pushed. `--interactive` is unchanged: it makes one attempt and never skips ([ADR-0020](./adr/0020-the-loop-stops-on-a-broken-agent.md)).
 
 Ctrl-C stops the running agent and starts no further task.
 
@@ -190,9 +190,14 @@ An **agent adapter** is smith's built-in knowledge of one coding-agent CLI. The 
 
 | agent | unattended run | effort becomes |
 | --- | --- | --- |
+| `agy` (Google Antigravity) | `agy --no-server --dangerously-skip-permissions --print <prompt>` | `--effort` |
 | `claude` (default) | `claude --permission-mode auto --print <prompt>` | `--effort` |
 | `codex` | `codex exec --yolo <prompt>` | `--config model_reasoning_effort=…` |
 | `pi` | `pi --print <prompt>` | `--thinking` |
+
+The tested Google Antigravity CLI version is **1.6.1**. Smith runs `agy` without checking its version. Install it on the machine running the loop and [sign in on the box](./blueprints.md#the-agents-credential) if you run there. Each invocation uses `--no-server` so commands run with the current worktree's toolchain and smith tools endpoint.
+
+In a local checkout, `smith loop run 42 --agent agy --interactive` opens `agy --no-server --prompt-interactive <prompt>` on your terminal with agy's usual approvals. For unattended work and review, smith streams agy's text output, including progress, and holds stderr. On failure it prints the last 64 KiB of stderr and notes any truncation.
 
 An unattended `codex` run's activity is held back: you see only its final message unless the run fails, when the last 64 KiB of the activity is printed (with a note if earlier output was cut) before the failure is reported. That holds for someone watching through `smith session attach` too. `--interactive` runs are unchanged. A held run that exits 0 still succeeds if it leaves a background process running, but smith stops reading that process's stderr 3 seconds after the exit, so its next write there can kill it.
 
@@ -200,7 +205,9 @@ For every agent, the loop waits for the process to exit and then reads the track
 
 `run` asks the work role's agent which sign-in it is using, where the loop runs, before handing out a task. When it is an [agent login](./blueprints.md#the-agents-credential) that ends within 10 days, `run` prints a `smith: warning: …` line naming the date and `smith machine auth <box> <agent>`. The warning never stops the run, and a credential in the env, a sign-in that cannot be read, a login that reports no end or an agent that cannot sign in (`pi`) gives none.
 
-> **An unattended run asks you nothing.** `codex --yolo` bypasses both its approvals and its sandbox. Run the unattended loop where an agent with your shell is acceptable: a box, a container, or a machine you would trust it on.
+> **An unattended run asks you nothing.** For work and review, `agy --dangerously-skip-permissions` lets agy run shell commands and write files without approval. You are responsible for its actions, the access you grant and supervision in production. Use your own individual entitlement and keep OAuth in Google's official CLI. [Google Antigravity terms, sections 4 and 6](https://antigravity.google/terms/)
+
+> `codex --yolo` bypasses both its approvals and its sandbox. Run the unattended loop where an agent with your shell is acceptable: a box, a container, or a machine you would trust it on.
 
 The model is passed to the agent verbatim. Effort is on smith's own scale (`low`, `medium`, `high`) and each adapter translates it. Left unset, either one is the agent's own default.
 
@@ -213,6 +220,7 @@ presets:
   opus:  { agent: claude, model: opus,        effort: medium }
   deep:  { agent: claude, model: opus,        effort: high }
   codex: { agent: codex,  model: gpt-6.1-sol, effort: high }
+  agy:   { agent: agy, effort: medium }
 roles:
   work: opus
 push: true
@@ -246,10 +254,12 @@ A **preset** is a named agent, model and effort, chosen whole, so a model never 
 
 A **role** is a job smith hands an agent. smith defines the roles, and `roles:` says which preset each one runs on. `work` works every task, unattended or with `--interactive`. `review` reviews the whole work branch once, after the last task closes, and is off unless the file sets it (see [the review](#the-review)). With no `work` role, or no repo file, tasks run on the built-in `default` preset: `claude` with no model and no effort, even when the file defines presets.
 
+In the example above, `preset:agy` selects Antigravity for one task. Set `work: agy` under `roles` to use it for all tasks by default, or add `review: agy` to enable review with it. `smith loop run dev 42 --repo app --agent agy` selects agy for every task and any enabled review, using agy's own model and effort defaults.
+
 Every preset is checked when the repo file loads, used or not, and each problem is refused with its line before any agent runs:
 
 - its name is lowercase letters, digits and hyphens
-- its agent is one smith has an adapter for (`claude`, `codex` or `pi`)
+- its agent is one smith has an adapter for (`agy`, `claude`, `codex` or `pi`)
 - its effort is on smith's scale (`low`, `medium`, `high`)
 
 A role smith does not define (`smith has no role "audit": the roles are work, review`) and a role naming a preset `presets:` does not define are refused too. The flat top-level `agent`, `model` and `effort` keys of earlier versions are refused with their line and the presets shape that replaces them.
@@ -363,6 +373,8 @@ smith loop prompt review > .smith/review.md
 ```
 
 `smith loop prompt` takes an optional role, `work` by default; any other role than `work` and `review` is refused. Once `.smith/review.md` exists the review agent is handed it instead of the built-in, with the placeholders filled in. An unknown placeholder stops the run before any agent runs, and no placeholder is required. An ejected prompt must still make the agent write the findings file (see the agent guide for its contract).
+
+Agy, Claude and Codex support the built-in review. The review agent writes findings outside the worktree and leaves the worktree untouched.
 
 pi has no subagents, which the built-in prompt relies on. An unattended run that would review, whose review preset runs pi (from `roles.review` or a pinning flag such as `--agent pi`), and that has no `.smith/review.md`, stops before any agent runs. Eject the review prompt and point it at a subagent tool, or pass `--no-review`.
 

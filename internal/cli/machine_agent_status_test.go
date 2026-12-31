@@ -7,18 +7,15 @@ import (
 	"testing"
 
 	"github.com/byranZA/smith/internal/agent"
-	"github.com/byranZA/smith/internal/blueprint"
-	"github.com/byranZA/smith/internal/hint"
 )
 
 func TestAgentStatusPrintsEachAgentOnTheBoxSignIn(t *testing.T) {
 	t.Parallel()
-	staged := func(hint.Invocation) (blueprint.Blueprint, error) {
-		return blueprint.Blueprint{
-			Tools: map[string]string{"claude": "latest", "gh": "latest", "pi": "latest"},
-			Repos: []blueprint.Repo{{Tools: map[string]string{"claude": "1"}}},
-		}, nil
-	}
+	staged := stagedAgentLogins(stageBox(t, `tools: {claude: latest, gh: latest, pi: latest}
+repos:
+  - url: https://forge.test/project.git
+    tools: {claude: latest}
+`, nil))
 	var ran []string
 	run := func(_ context.Context, c agent.Command) (string, int) {
 		ran = append(ran, c.Name+" "+strings.Join(c.Args, " "))

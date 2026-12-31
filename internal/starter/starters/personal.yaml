@@ -31,6 +31,7 @@
 # tools:
 #   gh: latest
 #   claude: latest
+#   agy: latest
 
 # Box-wide environment variables. Uncomment env: with them. Each key is the
 # variable's name on the box. Each value is a reference to where the value

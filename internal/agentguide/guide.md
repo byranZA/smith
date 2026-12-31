@@ -28,7 +28,7 @@ The **loop** works one spec to completion. You write a **spec** on GitHub and sp
 - **Triage label**: the label saying what an issue is for: `ready-for-agent`, `ready-for-human` or `spec` by default.
 - **Repo file**: `.smith/repo.yaml`, the repo's committed smith configuration.
 - **Stack**: the services a repo's checks need, declared as `stack:` with an `up` and a `down` command in the repo file. The loop brings it up before every attempt and the review, and takes it down however the run ends. A **stack lease** lets one run use a repo's stack at a time. Off a box it stays off unless `smith loop run` gets `--stack`.
-- **Preset**: a named agent, model and effort, chosen whole and by name in the repo file.
+- **Preset**: a named choice of agent (`agy`, `claude`, `codex` or `pi`) with optional model and effort, chosen whole in the repo file. The default work preset uses `claude` with its own defaults.
 
 ## The issue shape the loop expects
 
@@ -67,6 +67,19 @@ smith loop run dev 42 --repo app
 ```
 
 `loop run <box>` starts a loop-driven session on the box and returns; the loop runs on without you. A run in a checkout without a box name runs in the foreground, on this machine.
+
+### Use Google Antigravity
+
+The operator can add `agy: latest` to the blueprint's box-level `tools` before setup. Setup offers login once for each agent that reports being signed out, even when both box and repo tools declare it. Without a terminal, setup prints the command for later. The operator signs in on the box through Google's browser and paste-code flow and can check the result with `smith machine status dev`.
+
+```sh
+smith machine auth dev agy
+smith loop run dev 42 --repo app --agent agy
+```
+
+The run flag selects agy for every task and any enabled review. To choose it for one task, define a preset such as `agy: {agent: agy, effort: medium}` under `presets` and label the task `preset:agy`. Set `roles.work` or `roles.review` to the preset name to choose it for that role. Agy supports the built-in review.
+
+Both modes use `--no-server`. Interactive work uses `--prompt-interactive` with agy's normal approvals. Unattended work and review use `--print --dangerously-skip-permissions`, so agy can write files and run shell commands without asking. The operator controls access and supervises the run under [Google's terms](https://antigravity.google/terms/).
 
 ### Check on a run
 

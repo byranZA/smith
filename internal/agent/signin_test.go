@@ -91,14 +91,7 @@ func TestClaudeParseStatus(t *testing.T) {
 		{"unknown method", `{"authMethod":"carrier-pigeon"}`, 0, agent.SignIn{Method: agent.MethodUnreadable}},
 		{"bad end date", `{"authMethod":"claude.ai","loginExpiresAt":"soon"}`, 0, agent.SignIn{Method: agent.MethodUnreadable}},
 	}
-	adapter, err := agent.Lookup("claude")
-	if err != nil {
-		t.Fatal(err)
-	}
-	login, ok := adapter.(agent.Login)
-	if !ok {
-		t.Fatal("claude adapter has no sign-in capability")
-	}
+	login := loginFor(t, "claude")
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -127,14 +120,7 @@ func TestCodexParseStatus(t *testing.T) {
 		{"empty output", "", 0, agent.SignIn{Method: agent.MethodUnreadable}},
 		{"unrecognised output", "hello", 0, agent.SignIn{Method: agent.MethodUnreadable}},
 	}
-	adapter, err := agent.Lookup("codex")
-	if err != nil {
-		t.Fatal(err)
-	}
-	login, ok := adapter.(agent.Login)
-	if !ok {
-		t.Fatal("codex adapter has no sign-in capability")
-	}
+	login := loginFor(t, "codex")
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -145,30 +131,74 @@ func TestCodexParseStatus(t *testing.T) {
 	}
 }
 
-func codexLogin(t *testing.T) agent.Login {
-	t.Helper()
-	adapter, err := agent.Lookup("codex")
-	if err != nil {
-		t.Fatal(err)
+func TestAgyParseStatus(t *testing.T) {
+	t.Parallel()
+	const signedIn = "Signed in as operator@example.com (Google OAuth).\n"
+	const signedOut = "Error: not signed in; run 'antigravity login' to sign in\n"
+	const agySignedOut = "Error: not signed in; run 'agy login' to sign in"
+	tests := []struct {
+		name   string
+		output string
+		code   int
+		want   agent.SignIn
+	}{
+		{"Google OAuth", signedIn, 0, agent.SignIn{Method: agent.MethodLogin, NoEnd: true}},
+		{"signed out 1.6.1", "  " + signedOut, 1, agent.SignIn{Method: agent.MethodNone}},
+		{"signed out 1.6.5", "\t" + agySignedOut + "\r\n", 1, agent.SignIn{Method: agent.MethodNone}},
+		{"signed out 1.6.5 with success", agySignedOut, 0, agent.SignIn{Method: agent.MethodUnreadable}},
+		{"signed out 1.6.5 with other failure", agySignedOut, 2, agent.SignIn{Method: agent.MethodUnreadable}},
+		{"signed out with extra text", agySignedOut + "\nwarning", 1, agent.SignIn{Method: agent.MethodUnreadable}},
+		{"unknown method", "Signed in as operator@example.com (Vertex AI).", 0, agent.SignIn{Method: agent.MethodUnreadable}},
+		{"success text with failure", signedIn, 1, agent.SignIn{Method: agent.MethodUnreadable}},
+		{"signed out text with success", signedOut, 0, agent.SignIn{Method: agent.MethodUnreadable}},
+		{"missing executable", "", -1, agent.SignIn{Method: agent.MethodUnreadable}},
+		{"invocation error", "unknown flag: --status", 1, agent.SignIn{Method: agent.MethodUnreadable}},
+		{"conflicting lines", signedIn + signedIn, 0, agent.SignIn{Method: agent.MethodUnreadable}},
+		{"missing account", "Signed in as  (Google OAuth).", 0, agent.SignIn{Method: agent.MethodUnreadable}},
 	}
-	login, ok := adapter.(agent.Login)
-	if !ok {
-		t.Fatal("codex adapter has no sign-in capability")
+	login := loginFor(t, "agy")
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := login.ParseStatus(tt.output, tt.code); got != tt.want {
+				t.Errorf("ParseStatus(%q, %d) = %+v, want %+v", tt.output, tt.code, got, tt.want)
+			}
+		})
 	}
-	return login
 }
 
-func TestCodexStatusCommandIsLoginStatus(t *testing.T) {
+func TestStatusCommandsRunDetached(t *testing.T) {
 	t.Parallel()
-	if got := codexLogin(t).StatusCommand(); got.Name != "codex" || !reflect.DeepEqual(got.Args, []string{"login", "status"}) {
-		t.Errorf("StatusCommand() = %+v, want codex login status", got)
+	for _, want := range []agent.Command{
+		{Name: "agy", Args: []string{"login", "--status"}},
+		{Name: "claude", Args: []string{"auth", "status"}},
+		{Name: "codex", Args: []string{"login", "status"}},
+	} {
+		t.Run(want.Name, func(t *testing.T) {
+			t.Parallel()
+			got := loginFor(t, want.Name).StatusCommand()
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("%s StatusCommand() = %+v, want %+v", want.Name, got, want)
+			}
+		})
 	}
 }
 
-func TestCodexLoginCommandIsAttachedDeviceAuth(t *testing.T) {
+func TestLoginCommandsRunAttached(t *testing.T) {
 	t.Parallel()
-	if got := codexLogin(t).LoginCommand(); !got.Attached || !reflect.DeepEqual(got.Args, []string{"login", "--device-auth"}) {
-		t.Errorf("LoginCommand() = %+v, want attached codex login --device-auth", got)
+	for _, want := range []agent.Command{
+		{Name: "agy", Args: []string{"login", "--no-browser"}, Attached: true},
+		{Name: "claude", Args: []string{"auth", "login"}, Attached: true},
+		{Name: "codex", Args: []string{"login", "--device-auth"}, Attached: true},
+	} {
+		t.Run(want.Name, func(t *testing.T) {
+			t.Parallel()
+			got := loginFor(t, want.Name).LoginCommand()
+			got.LoginFailure = nil
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("%s LoginCommand() = %+v, want %+v", want.Name, got, want)
+			}
+		})
 	}
 }
 
@@ -193,30 +223,12 @@ func TestAssessCodex(t *testing.T) {
 	}
 }
 
-func TestOnBoxCountsCodex(t *testing.T) {
-	t.Parallel()
-	bp := blueprint.Blueprint{Tools: map[string]string{"codex": "latest"}, Repos: []blueprint.Repo{{Tools: map[string]string{"claude": "1"}}}}
-	if got, want := agent.OnBox(bp), []string{"claude", "codex"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("OnBox = %v, want %v", got, want)
-	}
-}
-
-func TestClaudeSignInCommands(t *testing.T) {
-	t.Parallel()
-	adapter, _ := agent.Lookup("claude")
-	login := adapter.(agent.Login)
-	if got := login.StatusCommand(); got.Name != "claude" || !reflect.DeepEqual(got.Args, []string{"auth", "status"}) {
-		t.Errorf("StatusCommand() = %+v, want claude auth status", got)
-	}
-	got := login.LoginCommand()
-	if got.Name != "claude" || !reflect.DeepEqual(got.Args, []string{"auth", "login"}) || !got.Attached {
-		t.Errorf("LoginCommand() = %+v, want attached claude auth login", got)
-	}
-}
-
 func TestPiHasNoSignIn(t *testing.T) {
 	t.Parallel()
-	adapter, _ := agent.Lookup("pi")
+	adapter, err := agent.Lookup("pi")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, ok := adapter.(agent.Login); ok {
 		t.Error("pi adapter can sign in, want it not to")
 	}
@@ -263,6 +275,50 @@ func TestAssess(t *testing.T) {
 	}
 }
 
+func TestOnBoxSelectsOneLoginPerAgentInNameOrder(t *testing.T) {
+	t.Parallel()
+	bp := blueprint.Blueprint{
+		Tools: map[string]string{"codex": "latest", "pi": "latest"},
+		Repos: []blueprint.Repo{
+			{Name: "first", Tools: map[string]string{"codex": "1", "claude": "1"}},
+			{Name: "second", Tools: map[string]string{"agy": "1", "claude": "2"}},
+		},
+	}
+	var got []string
+	for _, login := range agent.OnBox(bp) {
+		got = append(got, login.Name+":"+login.Repo)
+	}
+	if want := []string{"agy:second", "claude:first", "codex:"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("OnBox(%+v) = %v, want %v", bp, got, want)
+	}
+}
+
+func TestSelectedLoginsResolveWorkspaceOnceForRepoCommands(t *testing.T) {
+	t.Parallel()
+	bp := blueprint.Blueprint{
+		Tools: map[string]string{"codex": "latest"},
+		Repos: []blueprint.Repo{
+			{Name: "first", Tools: map[string]string{"codex": "1", "claude": "1"}},
+			{Name: "second", Tools: map[string]string{"agy": "1", "claude": "2"}},
+		},
+	}
+	calls := 0
+	logins, err := agent.OnBox(bp).InWorkspace(func() (string, error) {
+		calls++
+		return "/code", nil
+	})
+	if err != nil || calls != 1 {
+		t.Fatalf("InWorkspace = %v, %d resolutions, want success with one resolution", err, calls)
+	}
+	var got []string
+	for _, login := range logins {
+		got = append(got, login.LoginCommand().Dir, login.StatusCommand().Dir)
+	}
+	if want := []string{"/code/second", "/code/second", "/code/first", "/code/first", "", ""}; !reflect.DeepEqual(got, want) {
+		t.Errorf("selected command directories = %q, want %q", got, want)
+	}
+}
+
 func TestOnBox(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -281,7 +337,11 @@ func TestOnBox(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := agent.OnBox(tt.bp); !reflect.DeepEqual(got, tt.want) {
+			var got []string
+			for _, login := range agent.OnBox(tt.bp) {
+				got = append(got, login.Name)
+			}
+			if !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("OnBox(%+v) = %v, want %v", tt.bp, got, tt.want)
 			}
 		})
@@ -316,7 +376,7 @@ func TestLoginForRejectsAgentsThatCannotSignInOrAreOffTheBox(t *testing.T) {
 			}
 		})
 	}
-	if signer, err := agent.LoginFor(bp, "claude"); err != nil || signer == nil {
+	if signer, err := agent.LoginFor(bp, "claude"); err != nil || signer.Login == nil {
 		t.Errorf("LoginFor(claude) = %v, %v, want a login", signer, err)
 	}
 }
@@ -330,10 +390,7 @@ func TestStatusesReadsEachAgentOnTheBoxInNameOrder(t *testing.T) {
 		}
 		return "", -1
 	}
-	got, err := agent.Statuses(t.Context(), bp, run)
-	if err != nil {
-		t.Fatalf("Statuses: %v", err)
-	}
+	got := agent.Statuses(t.Context(), agent.OnBox(bp), run)
 	want := []agent.Status{
 		{Name: "claude", SignIn: agent.SignIn{Method: agent.MethodNone}},
 		{Name: "codex", SignIn: agent.SignIn{Method: agent.MethodUnreadable}},
@@ -345,7 +402,11 @@ func TestStatusesReadsEachAgentOnTheBoxInNameOrder(t *testing.T) {
 
 func TestCodexLoginFailureExplainsDeviceCodeSetting(t *testing.T) {
 	t.Parallel()
-	got := codexLogin(t).LoginFailure("waiting...\nError: device auth timed out after 15 minutes\n")
+	diagnose := loginFor(t, "codex").LoginCommand().LoginFailure
+	if diagnose == nil {
+		t.Fatal("codex LoginCommand().LoginFailure = nil, want a device login diagnostic")
+	}
+	got := diagnose("waiting...\nError: device auth timed out after 15 minutes\n")
 	for _, want := range []string{
 		"codex login did not finish: codex is still not signed in.",
 		"https://chatgpt.com/settings/security",
@@ -359,27 +420,32 @@ func TestCodexLoginFailureExplainsDeviceCodeSetting(t *testing.T) {
 
 func TestCodexLoginFailureOtherOutputHasNoDiagnostic(t *testing.T) {
 	t.Parallel()
-	if got := codexLogin(t).LoginFailure("network unreachable"); got != "" {
+	if got := loginFor(t, "codex").LoginCommand().LoginFailure("network unreachable"); got != "" {
 		t.Errorf("LoginFailure() = %q, want empty", got)
 	}
 }
 
-func TestClaudeLoginFailureHasNoDiagnostic(t *testing.T) {
+func TestLoginsWithoutDiagnosticsLeaveOutputOnTheTerminal(t *testing.T) {
 	t.Parallel()
-	if got := claudeLogin(t).LoginFailure("device auth timed out"); got != "" {
-		t.Errorf("LoginFailure() = %q, want empty", got)
+	for _, name := range []string{"claude", "agy"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if got := loginFor(t, name).LoginCommand().LoginFailure; got != nil {
+				t.Errorf("%s LoginCommand().LoginFailure = %p, want nil", name, got)
+			}
+		})
 	}
 }
 
-func claudeLogin(t *testing.T) agent.Login {
+func loginFor(t *testing.T, name string) agent.Login {
 	t.Helper()
-	adapter, err := agent.Lookup("claude")
+	adapter, err := agent.Lookup(name)
 	if err != nil {
 		t.Fatal(err)
 	}
 	login, ok := adapter.(agent.Login)
 	if !ok {
-		t.Fatal("claude adapter has no sign-in capability")
+		t.Fatalf("%s adapter has no sign-in capability", name)
 	}
 	return login
 }

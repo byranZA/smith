@@ -227,11 +227,6 @@ func (w loopWiring) prompt(ctx context.Context) (loop.Prompt, error) {
 	return promptIn(repo)
 }
 
-// errPiReview is the refusal of a review on pi with no ejected review prompt:
-// pi has no subagents, which the built-in review prompt relies on.
-var errPiReview = errors.New("the review would run on pi, which has no subagents, and the built-in review prompt needs them: " +
-	"eject the review prompt with `smith loop prompt review > .smith/review.md` and point it at a subagent tool, or pass --no-review")
-
 // reviewPrompt loads the review prompt for the repo smith is run from, and
 // reports whether the repo ejected one: its copy when it has one, otherwise
 // the built-in.
@@ -547,13 +542,14 @@ func (w loopWiring) prepare(cmd *cobra.Command, ref tracker.Ref, l *loop.Loop, f
 	if err != nil {
 		return tracker.Execution{}, err
 	}
-	if resolved, ok := presets.Review(); ok && !interactive && !ejected && resolved.Agent.Value == "pi" {
-		fresh, err := loop.NeedsReviewAgent(admitted.execution)
+	if resolved, ok := presets.Review(); ok && !interactive && !ejected {
+		allowed, err := loop.AllowsBuiltinReview(resolved.Agent.Value, admitted.execution)
 		if err != nil {
 			return admitted.execution, reportInvalid(cmd, err)
 		}
-		if fresh {
-			return admitted.execution, reportInvalid(cmd, errPiReview)
+		if !allowed {
+			return admitted.execution, reportInvalid(cmd, fmt.Errorf("the review would run on %s, which has no subagents, and the built-in review prompt needs them: "+
+				"eject the review prompt with `smith loop prompt review > .smith/review.md` and point it at a subagent tool, or pass --no-review", resolved.Agent.Value))
 		}
 	}
 	if err := checkPresets(cmd, presets, admitted.execution); err != nil {

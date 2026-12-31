@@ -2,6 +2,7 @@ package agent
 
 import (
 	"errors"
+	"reflect"
 	"slices"
 	"testing"
 )
@@ -18,7 +19,7 @@ func TestClaudeRunsHeadlessWithNoApprovalPrompts(t *testing.T) {
 		Name: "claude",
 		Args: []string{"--permission-mode", "auto", "--print", "do #43"},
 	}
-	if got.Name != want.Name || !slices.Equal(got.Args, want.Args) {
+	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Unattended() = %+v, want %+v", got, want)
 	}
 }
@@ -67,7 +68,7 @@ func TestLookupRefusesAnUnknownAgentByName(t *testing.T) {
 	_, err := Lookup("gemini")
 
 	var unknown *UnknownError
-	if !errors.As(err, &unknown) || err.Error() != `unknown agent "gemini": known agents are claude, codex, pi` {
+	if !errors.As(err, &unknown) || err.Error() != `unknown agent "gemini": known agents are agy, claude, codex, pi` {
 		t.Errorf("Lookup(gemini) error = %v, want an UnknownError naming gemini and the known agents", err)
 	}
 }
@@ -125,7 +126,8 @@ func TestClaudeRunsUnattendedDetachedFromTheTerminal(t *testing.T) {
 	}
 }
 
-func TestCodexAndPiAreGivenTheModelVerbatimAndTheirOwnEffort(t *testing.T) {
+func TestAgentCommandsPreserveOptionsAndTerminalSettings(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name        string
 		agent       string
@@ -133,6 +135,18 @@ func TestCodexAndPiAreGivenTheModelVerbatimAndTheirOwnEffort(t *testing.T) {
 		opts        Options
 		want        Command
 	}{
+		{"agy unattended", "agy", false, Options{},
+			Command{Name: "agy", Args: []string{"--no-server", "--dangerously-skip-permissions", "--print", "do #43"}, HoldStderr: true}},
+		{"agy unattended low effort", "agy", false, Options{Model: "example-model", Effort: Low},
+			Command{Name: "agy", Args: []string{"--no-server", "--dangerously-skip-permissions", "--model", "example-model", "--effort", "low", "--print", "do #43"}, HoldStderr: true}},
+		{"agy unattended medium effort", "agy", false, Options{Model: "example-model", Effort: Medium},
+			Command{Name: "agy", Args: []string{"--no-server", "--dangerously-skip-permissions", "--model", "example-model", "--effort", "medium", "--print", "do #43"}, HoldStderr: true}},
+		{"agy unattended high effort", "agy", false, Options{Model: "example-model", Effort: High},
+			Command{Name: "agy", Args: []string{"--no-server", "--dangerously-skip-permissions", "--model", "example-model", "--effort", "high", "--print", "do #43"}, HoldStderr: true}},
+		{"agy interactive", "agy", true, Options{Model: "example-model", Effort: High},
+			Command{Name: "agy", Args: []string{"--no-server", "--model", "example-model", "--effort", "high", "--prompt-interactive", "do #43"}, Attached: true}},
+		{"claude interactive", "claude", true, Options{},
+			Command{Name: "claude", Args: []string{"do #43"}, Attached: true}},
 		{"codex unattended", "codex", false, Options{},
 			Command{Name: "codex", Args: []string{"exec", "--yolo", "do #43"}, HoldStderr: true}},
 		{"codex unattended with a model", "codex", false, Options{Model: "gpt-5.5-codex"},
@@ -164,6 +178,7 @@ func TestCodexAndPiAreGivenTheModelVerbatimAndTheirOwnEffort(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			adapter, err := Lookup(tt.agent)
 			if err != nil {
 				t.Fatalf("Lookup(%s) error = %v", tt.agent, err)
@@ -174,9 +189,32 @@ func TestCodexAndPiAreGivenTheModelVerbatimAndTheirOwnEffort(t *testing.T) {
 				got = adapter.Interactive("do #43", tt.opts)
 			}
 
-			if got.Name != tt.want.Name || !slices.Equal(got.Args, tt.want.Args) ||
-				!slices.Equal(got.Env, tt.want.Env) || got.Attached != tt.want.Attached {
-				t.Errorf("got %+v, want %+v", got, tt.want)
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("%s command with %+v = %+v, want %+v", tt.agent, tt.opts, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestBuiltinReviewCompatibility(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name string
+		want bool
+	}{
+		{"agy", true},
+		{"claude", true},
+		{"codex", true},
+		{"pi", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			adapter, err := Lookup(tt.name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := adapter.SupportsBuiltinReview(); got != tt.want {
+				t.Errorf("Lookup(%q).SupportsBuiltinReview() = %v, want %v", tt.name, got, tt.want)
 			}
 		})
 	}

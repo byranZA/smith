@@ -2,10 +2,9 @@ package agent
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/byranZA/smith/internal/blueprint"
@@ -51,110 +50,10 @@ type Login interface {
 	// LoginCommand returns the command that runs the CLI's own login attached
 	// to the operator's terminal.
 	LoginCommand() Command
-	// LoginFailure reads everything an unsuccessful login printed and returns
-	// the diagnostic that explains it, or "" when the CLI's output has no
-	// known cause.
-	LoginFailure(output string) string
 	// StatusCommand returns the command that asks the CLI for its sign-in.
 	StatusCommand() Command
 	// ParseStatus reads the status command's stdout and exit code into a sign-in.
 	ParseStatus(stdout string, exitCode int) SignIn
-}
-
-// LoginCommand runs claude's own login, where the operator pastes back a code.
-func (claude) LoginCommand() Command {
-	return Command{Name: "claude", Args: []string{"auth", "login"}, Attached: true}
-}
-
-// LoginFailure has no diagnostic: claude's login failures have no known cause.
-func (claude) LoginFailure(string) string { return "" }
-
-// StatusCommand asks claude for its sign-in, which spends no model request.
-func (claude) StatusCommand() Command {
-	return Command{Name: "claude", Args: []string{"auth", "status"}}
-}
-
-// ParseStatus reads `claude auth status`: its JSON authMethod and, from
-// claude v2.1.318, loginExpiresAt. It exits 0 signed in and 1 not; any other
-// exit or output it cannot read is unreadable.
-func (claude) ParseStatus(stdout string, exitCode int) SignIn {
-	unreadable := SignIn{Method: MethodUnreadable}
-	if exitCode != 0 && exitCode != 1 {
-		return unreadable
-	}
-	var doc struct {
-		AuthMethod     string `json:"authMethod"`
-		LoginExpiresAt string `json:"loginExpiresAt"`
-	}
-	if err := json.Unmarshal([]byte(stdout), &doc); err != nil {
-		return unreadable
-	}
-	switch doc.AuthMethod {
-	case "claude.ai":
-		in := SignIn{Method: MethodLogin}
-		if doc.LoginExpiresAt == "" {
-			return in
-		}
-		end, err := time.Parse(time.RFC3339, doc.LoginExpiresAt)
-		if err != nil {
-			return unreadable
-		}
-		in.EarliestEnd, in.LatestEnd = end, end
-		return in
-	case "oauth_token":
-		return SignIn{Method: MethodEnvToken, EnvVar: "CLAUDE_CODE_OAUTH_TOKEN"}
-	case "api_key":
-		return SignIn{Method: MethodEnvKey, EnvVar: "ANTHROPIC_API_KEY"}
-	case "none":
-		return SignIn{Method: MethodNone}
-	default:
-		return unreadable
-	}
-}
-
-// LoginCommand runs codex's own login by device code, which needs no browser
-// on the box.
-func (codex) LoginCommand() Command {
-	return Command{Name: "codex", Args: []string{"login", "--device-auth"}, Attached: true}
-}
-
-// codexDeviceAuthTimeout is what codex prints when no code was ever accepted,
-// which is all it shows when device code sign-in is off in ChatGPT.
-const codexDeviceAuthTimeout = "device auth timed out"
-
-// codexDeviceAuthOff is the diagnostic for a codex device login that timed
-// out: how to enable the setting, and the box-only auth.json fallback.
-const codexDeviceAuthOff = `codex login did not finish: codex is still not signed in.
-Codex does not say when device code sign-in is turned off in your ChatGPT account, and a code that is never accepted ends this way. To enable it, open https://chatgpt.com/settings/security and turn on "Enable device code sign-in for Codex, Excel, PowerPoint, and Word", then run this again.
-Or sign in with an auth.json made for this box alone: run "CODEX_HOME=<dir> codex login" on your machine and place <dir>/auth.json on the box with "mode: once". That makes it an agent credential, not an agent login`
-
-// LoginFailure recognises the device login that timed out and explains the
-// ChatGPT setting behind it.
-func (codex) LoginFailure(output string) string {
-	if strings.Contains(output, codexDeviceAuthTimeout) {
-		return codexDeviceAuthOff
-	}
-	return ""
-}
-
-// StatusCommand asks codex for its sign-in.
-func (codex) StatusCommand() Command {
-	return Command{Name: "codex", Args: []string{"login", "status"}}
-}
-
-// ParseStatus reads `codex login status`, whose text names the sign-in and
-// whose exit is 0 signed in and 1 not. It reports no end date.
-func (codex) ParseStatus(output string, exitCode int) SignIn {
-	switch {
-	case exitCode == 0 && strings.HasPrefix(output, "Logged in using ChatGPT"):
-		return SignIn{Method: MethodLogin, NoEnd: true}
-	case exitCode == 0 && strings.HasPrefix(output, "API key configured"):
-		return SignIn{Method: MethodStoredKey, NoEnd: true}
-	case exitCode == 1 && strings.HasPrefix(output, "Not logged in"):
-		return SignIn{Method: MethodNone}
-	default:
-		return SignIn{Method: MethodUnreadable}
-	}
 }
 
 // expiryWarning is how close a login's latest end warns.
@@ -212,26 +111,6 @@ func assessLogin(name string, s SignIn, now time.Time) Assessment {
 	return a
 }
 
-// OnBox returns the sorted, de-duplicated agents a blueprint's box-level and
-// repo-level tools name whose adapter can sign in.
-func OnBox(b blueprint.Blueprint) []string {
-	var names []string
-	add := func(tools map[string]string) {
-		for name := range tools {
-			adapter, err := Lookup(name)
-			if _, ok := adapter.(Login); err == nil && ok && !slices.Contains(names, name) {
-				names = append(names, name)
-			}
-		}
-	}
-	add(b.Tools)
-	for _, r := range b.Repos {
-		add(r.Tools)
-	}
-	slices.Sort(names)
-	return names
-}
-
 // StatusRunner runs an agent's status command, returning its stdout (its stderr
 // when stdout is empty) and exit code; a command that cannot run reports -1.
 type StatusRunner func(ctx context.Context, cmd Command) (stdout string, exitCode int)
@@ -262,35 +141,102 @@ func (e *NotOnBoxError) Error() string {
 	return fmt.Sprintf("this box does not carry %s", e.Name)
 }
 
-// LoginFor returns the named agent's login when it can sign in and the
-// blueprint puts it on the box. The error is an UnknownError, a NoLoginError
-// or a NotOnBoxError.
-func LoginFor(b blueprint.Blueprint, name string) (Login, error) {
+// BoxLogin pairs an agent's login with its declaring repo, empty for box tools.
+type BoxLogin struct {
+	Name string
+	Login
+	Repo string
+	dir  string
+}
+
+// Logins holds selected logins in agent name order.
+type Logins []BoxLogin
+
+// OnBox returns the box's logins once each in agent name order.
+func OnBox(b blueprint.Blueprint) Logins {
+	var logins Logins
+	for _, name := range Known() {
+		signer, ok := adapters[name].(Login)
+		if !ok {
+			continue
+		}
+		if login, found := loginOnBox(b, name, signer); found {
+			logins = append(logins, login)
+		}
+	}
+	return logins
+}
+
+// LoginFor returns the named agent's login if the box carries it.
+func LoginFor(b blueprint.Blueprint, name string) (BoxLogin, error) {
 	adapter, err := Lookup(name)
 	if err != nil {
-		return nil, err
+		return BoxLogin{}, err
 	}
 	signer, ok := adapter.(Login)
 	if !ok {
-		return nil, &NoLoginError{Name: name}
+		return BoxLogin{}, &NoLoginError{Name: name}
 	}
-	if !slices.Contains(OnBox(b), name) {
-		return nil, &NotOnBoxError{Name: name}
+	login, found := loginOnBox(b, name, signer)
+	if !found {
+		return BoxLogin{}, &NotOnBoxError{Name: name}
 	}
-	return signer, nil
+	return login, nil
 }
 
-// Statuses reads the sign-in of each agent the blueprint puts on the box,
-// in name order, by running each agent's status command through run.
-func Statuses(ctx context.Context, b blueprint.Blueprint, run StatusRunner) ([]Status, error) {
-	out := []Status{}
-	for _, name := range OnBox(b) {
-		signer, err := LoginFor(b, name)
-		if err != nil {
-			return nil, fmt.Errorf("agent %s: %w", name, err)
+// loginOnBox prefers box tools and otherwise uses the first declaring repo.
+func loginOnBox(b blueprint.Blueprint, name string, signer Login) (BoxLogin, bool) {
+	login := BoxLogin{Name: name, Login: signer}
+	if _, ok := b.Tools[name]; ok {
+		return login, true
+	}
+	for _, repo := range b.Repos {
+		if _, ok := repo.Tools[name]; ok {
+			login.Repo = repo.Name
+			return login, true
 		}
-		stdout, code := run(ctx, signer.StatusCommand())
-		out = append(out, Status{Name: name, SignIn: signer.ParseStatus(stdout, code)})
+	}
+	return BoxLogin{}, false
+}
+
+// InWorkspace sets command directories, resolving the workspace once if any login needs it.
+func (logins Logins) InWorkspace(resolve func() (string, error)) (Logins, error) {
+	if !slices.ContainsFunc(logins, func(l BoxLogin) bool { return l.Repo != "" }) {
+		return logins, nil
+	}
+	workspace, err := resolve()
+	if err != nil {
+		return nil, fmt.Errorf("resolve agent workspace: %w", err)
+	}
+	out := slices.Clone(logins)
+	for i, login := range out {
+		if login.Repo != "" {
+			out[i].dir = filepath.Join(workspace, login.Repo)
+		}
 	}
 	return out, nil
+}
+
+// LoginCommand starts the login in the selected toolchain.
+func (l BoxLogin) LoginCommand() Command {
+	cmd := l.Login.LoginCommand()
+	cmd.Dir = l.dir
+	return cmd
+}
+
+// StatusCommand reads sign-in state in the selected toolchain.
+func (l BoxLogin) StatusCommand() Command {
+	cmd := l.Login.StatusCommand()
+	cmd.Dir = l.dir
+	return cmd
+}
+
+// Statuses reads each selected agent's sign-in in order through run.
+func Statuses(ctx context.Context, logins Logins, run StatusRunner) []Status {
+	out := make([]Status, 0, len(logins))
+	for _, login := range logins {
+		stdout, code := run(ctx, login.StatusCommand())
+		out = append(out, Status{Name: login.Name, SignIn: login.ParseStatus(stdout, code)})
+	}
+	return out
 }
