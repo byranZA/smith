@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/byranZA/smith/internal/connection"
 	"github.com/byranZA/smith/internal/loop"
 	"github.com/byranZA/smith/internal/workbench"
 )
@@ -54,11 +55,23 @@ func TestLoopRunRequiresAnAgentForEveryOpenAgentTaskBeforeLaunch(t *testing.T) {
 				"44": tt.task,
 			}}
 			idle := &idleAgent{}
-			w, _ := repoWith(t, gh, idle, "presets:\n  deep: {agent: codex}\n")
-			w, benches := countingBench(w)
+			clone := clonedRepo(t)
+			writeRepoFile(t, clone, "repo.yaml", "presets:\n  deep: {agent: codex}\n")
+			w := loopWiring{
+				gh:       gh,
+				launcher: idle,
+				lookPath: onPath,
+				git:      connection.System(),
+				workdir:  func() (string, error) { return clone, nil },
+				bench:    systemBench(stateIn(t.TempDir())),
+				plan:     planIn(clone),
+			}
+
 			_, stderr, code := runLoopRun(t, w, "42", tt.flags...)
-			if code == 0 || !strings.Contains(stderr, "roles.work") || !strings.Contains(stderr, "--agent") || !strings.Contains(stderr, "--preset") || *benches != 0 || idle.runs != 0 {
-				t.Errorf("loop run %v exited %d, stderr %q, %d branches, %d launches, want agent guidance before setup", tt.flags, code, stderr, *benches, idle.runs)
+
+			branches := gitIn(t, clone, "branch", "--format=%(refname:short)")
+			if code == 0 || !strings.Contains(stderr, "roles.work") || !strings.Contains(stderr, "--agent") || !strings.Contains(stderr, "--preset") || branches != "main" || idle.runs != 0 {
+				t.Errorf("loop run %v exited %d, stderr %q, branches %q, %d launches, want agent guidance, only main and zero launches", tt.flags, code, stderr, branches, idle.runs)
 			}
 		})
 	}
