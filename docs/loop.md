@@ -35,10 +35,12 @@ The loop hands out the first available task in the spec's order. It reads the tr
 Shows the settings a run would use, the work branch and base branch it would use, the next task, and what remains, without running anything:
 
 ```text
-preset: opus (repo file)
-agent:  claude (repo file)
-model:  opus (repo file)
-effort: high (repo file)
+preset: opus (loop file)
+agent:  claude (loop file)
+model:  opus (loop file)
+effort: high (loop file)
+review: audit (loop file), agent codex (loop file), model check (loop file), effort medium (loop file)
+task #254: deep (task label), agent claude (task label), model opus (task label), effort high (task label)
 push:   on (built-in default)
 cap:    none (built-in default)
 attempts: 2 (built-in default)
@@ -51,7 +53,11 @@ next: #253 Loop: smith runs its own loop — .smith/ config, prompt and docs
   closed: #245, #246, #247
 ```
 
-With no `roles.work`, `list` shows `agent:  unset` and still lists the tasks and their preset labels. Each configured setting names where its value came from. The first line is the preset the work role runs on (see [Presets and roles](#presets-and-roles)): its name, or `one-off` for a preset built from `--agent`, then its agent, model and effort, each with its own origin, so a `--model` or `--effort` flag shows against the preset it changed. A task whose `preset:` label chooses a preset of its own shows it after its number, beside any open blockers, as `#254 (by #253; preset deep)`; a task without one shows none. A kind of task with nothing in it is left out.
+The first four lines show the work preset, agent, model and effort. The `review:` line shows the reviewer or why review is off. Each open agent task with a `preset:` label gets its own line when the label selects its preset, even if the task is blocked. The task list also shows the label beside any open blockers, as in `#254 (by #253; preset deep)`. See [Presets and roles](#presets-and-roles) for how flags change these choices.
+
+Each setting names its source. For example, `smith loop list 244 --max-iterations 2` shows `cap:    2 agent runs (--max-iterations)` even if your loop file sets a cap of five. A repo that disables push shows `push:   off (repo file)`.
+
+With no `roles.work`, `list` shows `agent:  unset` and still resolves task labels against the loop file. If the file is missing, `list` names it, suggests `smith init` and shows the remaining work. You can print the built-in prompt with `smith loop prompt` anywhere.
 
 The `branch:` line is the work branch a `loop run` of the issue would use, and `base:` the branch it would cut a new work branch from. Both are derived as `run` derives them (see [The work branch](#the-work-branch)): `smith/<n>-<slug>` from the issue, or the existing branch of that number, unless `--branch` names one, and origin's default branch unless `--base` names one. A task of a spec shows its spec's work branch. `list` only reads: it creates no branch, locally or on origin, so an agent can ask where a spec's work will land before committing to it.
 
@@ -177,7 +183,10 @@ preset: opus (loop file)
 agent:  claude (loop file)
 model:  opus (loop file)
 effort: high (loop file)
+review: off (built-in default)
 push:   on (built-in default)
+cap:    none (built-in default)
+attempts: 2 (built-in default)
 session smith-smith-305-run-the-loop-on-a-box is live on branch smith/305-run-the-loop-on-a-box of smith, driven by the loop
 attach: smith session attach smith-smith-305-run-the-loop-on-a-box
 list:   smith session list

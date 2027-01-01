@@ -363,8 +363,8 @@ func TestLoopRunNoReviewSkipsTheReviewAndSaysSo(t *testing.T) {
 
 	stdout, stderr, code := runLoopRun(t, w, "42", "--no-review")
 
-	if want := "not reviewed: `--no-review`"; code != 0 || !strings.Contains(stdout, want) || len(claude.commands) != 1 {
-		t.Errorf("exit %d, stdout %q, stderr %q, %d agent runs; want 0, %q and the task alone worked, without codex", code, stdout, stderr, len(claude.commands), want)
+	if code != 0 || !strings.Contains(stdout, "review: off (--no-review)\n") || !strings.Contains(stdout, "not reviewed: `--no-review`") || len(claude.commands) != 1 {
+		t.Errorf("exit %d, stdout %q, stderr %q, %d agent runs, want review off from --no-review and only the task worked", code, stdout, stderr, len(claude.commands))
 	}
 }
 
@@ -444,10 +444,10 @@ func TestLoopRunInteractiveIgnoresPiReviewCompatibility(t *testing.T) {
 	launcher := &recordingAgent{fakeAgent: fakeAgent{gh: gh}}
 	w := loopWith(t, gh, launcher, opusLoopFile+"  review: opus\n")
 
-	_, stderr, code := runLoopRun(t, w, "42", "--interactive", "--agent", "pi")
+	stdout, stderr, code := runLoopRun(t, w, "42", "--interactive", "--agent", "pi")
 
-	if code != 0 || len(launcher.commands) != 1 || launcher.commands[0].Name != "pi" || !launcher.commands[0].Attached {
-		t.Errorf("loop run --interactive --agent pi exited %d, stderr %q, commands %+v, want one attached pi run", code, stderr, launcher.commands)
+	if code != 0 || !strings.Contains(stdout, "review: off (--interactive)\n") || len(launcher.commands) != 1 || launcher.commands[0].Name != "pi" || !launcher.commands[0].Attached {
+		t.Errorf("loop run --interactive --agent pi exited %d, stdout %q, stderr %q, commands %+v, want review off and one attached pi run", code, stdout, stderr, launcher.commands)
 	}
 }
 

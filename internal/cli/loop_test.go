@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/byranZA/smith/internal/agent"
+	"github.com/byranZA/smith/internal/config"
 	"github.com/byranZA/smith/internal/loop"
 	"github.com/byranZA/smith/internal/workbench"
 )
@@ -181,6 +182,7 @@ const defaultSettings = "preset: unset\n" +
 	"agent:  unset\n" +
 	"model:  unset\n" +
 	"effort: unset\n" +
+	"review: off (built-in default)\n" +
 	"push:   on (built-in default)\n" +
 	"cap:    none (built-in default)\n" +
 	"attempts: 2 (built-in default)\n"
@@ -190,6 +192,7 @@ const claudeSettings = "preset: one-off (flag)\n" +
 	"agent:  claude (flag)\n" +
 	"model:  the agent's own default (flag)\n" +
 	"effort: the agent's own default (flag)\n" +
+	"review: off (built-in default)\n" +
 	"push:   on (built-in default)\n" +
 	"cap:    none (built-in default)\n" +
 	"attempts: 2 (built-in default)\n"
@@ -246,12 +249,17 @@ func TestLoopListNamesEachLabelledTasksPreset(t *testing.T) {
 		"45": `{"number":45,"title":"Task 45","state":"OPEN","body":"","labels":[{"name":"ready-for-agent"},{"name":"preset:deep"}],"blockedBy":{"nodes":[{"number":43,"state":"OPEN"}]}}`,
 	}}
 
-	stdout, stderr, code := runLoopList(t, gh, "42")
+	w := loopWith(t, gh, &idleAgent{}, "presets: {codex: {agent: codex}, deep: {agent: claude}}\n")
+	stdout, stderr, code := runLoopListIn(t, w, "42")
 
 	if code != 0 {
 		t.Fatalf("exit code = %d, want 0 (stderr: %s)", code, stderr)
 	}
-	want := defaultSettings +
+	want := "preset: unset\nagent:  unset\nmodel:  unset\neffort: unset\n" +
+		"review: off (built-in default)\n" +
+		"task #44: codex (task label), agent codex (task label), model the agent's own default (task label), effort the agent's own default (task label)\n" +
+		"task #45: deep (task label), agent claude (task label), model the agent's own default (task label), effort the agent's own default (task label)\n" +
+		"push:   on (built-in default)\ncap:    none (built-in default)\nattempts: 2 (built-in default)\n" +
 		"branch: smith/42-the-loop\nbase:   main\n" +
 		"spec #42 Spec: the loop\n" +
 		"next: #43 Task 43\n" +
@@ -754,6 +762,8 @@ func runLoopPrompt(t *testing.T, w loopWiring) (stdout string, code int) {
 
 func TestLoopPromptPrintsTheBuiltInUnfilledEvenWhenTheRepoHasEjected(t *testing.T) {
 	w, _ := repoWith(t, &fakeTracker{}, &idleAgent{}, "")
+	home := config.NewHome(t.TempDir())
+	w.home = func() (config.Home, error) { return home, nil }
 	ejectPrompt(t, w, "Our own prompt for #{{TASK_NUMBER}}.\n")
 
 	stdout, code := runLoopPrompt(t, w)

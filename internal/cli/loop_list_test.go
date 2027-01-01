@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/byranZA/smith/internal/config"
 	"github.com/byranZA/smith/internal/connection"
 	"github.com/byranZA/smith/internal/workbench"
 )
@@ -95,13 +96,16 @@ func TestLoopListNamesTheBranchAndBaseTheFlagsGive(t *testing.T) {
 	}
 }
 
-func TestLoopListShowsTheCapFromMaxIterations(t *testing.T) {
-	gh := &fakeTracker{issues: map[string]string{"42": specJSON(43), "43": taskJSON(43, "OPEN", "ready-for-agent")}}
+func TestLoopListShowsTheFlagCapAlongsideRepoPushPolicy(t *testing.T) {
+	t.Parallel()
+	w, _ := repoWith(t, readySpec(), &idleAgent{}, "push: false\n")
+	w = withLoopFile(t, w, "limits: {agent_runs: 5}\n")
 
-	stdout, stderr, code := runLoopListIn(t, loopWiring{gh: gh, launcher: &idleAgent{}, lookPath: onPath}, "42", "--max-iterations", "5")
+	stdout, stderr, code := runLoopListIn(t, w, "42", "--max-iterations", "2")
 
-	if code != 0 || !strings.Contains(stdout, "cap:    5 agent runs (--max-iterations)\n") {
-		t.Errorf("exit %d, stdout %q, stderr %q; want the cap line 5 (flag)", code, stdout, stderr)
+	want := "push:   off (repo file)\ncap:    2 agent runs (--max-iterations)\n"
+	if code != 0 || !strings.Contains(stdout, want) {
+		t.Errorf("exit %d, stdout %q, stderr %q, want %q", code, stdout, stderr, want)
 	}
 }
 
@@ -137,6 +141,75 @@ func TestLoopListRefusesLimitsBelowTheirMinimum(t *testing.T) {
 				t.Errorf("exit %d, stderr %q, ran %v; want non-zero naming %s, gh never run", code, stderr, gh.ran, flag)
 			}
 		})
+	}
+}
+
+func TestLoopListPreviewsPersonalRolesAndTaskOverrides(t *testing.T) {
+	t.Parallel()
+	gh := readySpec()
+	gh.issues["43"] = presetTask(43, "OPEN", "hard")
+	idle := &idleAgent{}
+	w, _ := repoWith(t, gh, idle, "")
+	w = withLoopFile(t, w, `presets:
+  daily: {agent: claude, model: sonnet, effort: medium}
+  audit: {agent: codex, model: check, effort: high}
+  hard: {agent: claude, model: opus, effort: high}
+roles: {work: daily, review: audit}
+limits: {agent_runs: 5, task_attempts: 1}
+`)
+
+	stdout, stderr, code := runLoopListIn(t, w, "42")
+
+	want := "preset: daily (loop file)\n" +
+		"agent:  claude (loop file)\n" +
+		"model:  sonnet (loop file)\n" +
+		"effort: medium (loop file)\n" +
+		"review: audit (loop file), agent codex (loop file), model check (loop file), effort high (loop file)\n" +
+		"task #43: hard (task label), agent claude (task label), model opus (task label), effort high (task label)\n" +
+		"push:   on (built-in default)\n" +
+		"cap:    5 agent runs (loop file)\n" +
+		"attempts: 1 (loop file)\n"
+	if code != 0 || idle.runs != 0 || !strings.HasPrefix(stdout, want) {
+		t.Errorf("loop list exited %d, stdout %q, stderr %q, launches %d, want %q without launching an agent", code, stdout, stderr, idle.runs, want)
+	}
+}
+
+func TestLoopListShowsReviewOffForAChildTask(t *testing.T) {
+	t.Parallel()
+	w := loopWith(t, specWithChildren(), &idleAgent{}, opusLoopFile+"  review: codex\n")
+
+	stdout, stderr, code := runLoopListIn(t, w, "44")
+
+	if code != 0 || !strings.Contains(stdout, "review: off (child task)\n") {
+		t.Errorf("loop list 44 exited %d, stdout %q, stderr %q, want review off for a child task", code, stdout, stderr)
+	}
+}
+
+func TestLoopListExplainsAnUnresolvedTaskPreset(t *testing.T) {
+	t.Parallel()
+	gh := readySpec()
+	gh.issues["43"] = presetTask(43, "OPEN", "missing")
+	w := loopWith(t, gh, &idleAgent{}, opusLoopFile)
+
+	stdout, stderr, code := runLoopListIn(t, w, "42")
+
+	want := `#43's label preset:missing names preset "missing", which the loop file does not define`
+	if code != 0 || !strings.Contains(stdout, want) || !strings.Contains(stdout, "available: #43") {
+		t.Errorf("loop list exited %d, stdout %q, stderr %q, want %q and available #43", code, stdout, stderr, want)
+	}
+}
+
+func TestLoopListShowsRemainingWorkWithoutALoopFile(t *testing.T) {
+	t.Parallel()
+	home := config.NewHome(t.TempDir())
+	w, _ := repoWith(t, readySpec(), &idleAgent{}, "")
+	w.home = func() (config.Home, error) { return home, nil }
+
+	stdout, stderr, code := runLoopListIn(t, w, "42")
+
+	if code != 0 || !strings.Contains(stdout, "loop file: missing") || !strings.Contains(stdout, "loop.yaml") ||
+		!strings.Contains(stdout, "smith init") || !strings.Contains(stdout, "available: #43") {
+		t.Errorf("loop list exited %d, stdout %q, stderr %q, want missing loop.yaml guidance and available #43", code, stdout, stderr)
 	}
 }
 

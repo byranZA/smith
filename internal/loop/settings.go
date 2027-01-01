@@ -33,6 +33,8 @@ type Flags struct {
 type Settings struct {
 	// Preset is the preset the work role runs on, with where it came from.
 	Preset preset.Resolved
+	// NoReview reports whether --no-review disabled review for this run.
+	NoReview bool
 	// Push is "on" or "off": whether the loop pushes the branch after each
 	// task the agent closes.
 	Push config.Value
@@ -87,6 +89,7 @@ func resolveSettings(flags Flags, file repofile.File, choice preset.Choice, limi
 	maxAttempts, attemptsOrigin := resolveAttempts(flags.MaxAttempts, limits.TaskAttempts)
 	s := Settings{
 		Preset:        choice.Work(),
+		NoReview:      flags.NoReview,
 		Push:          resolveSwitch(flags.Push, file.Push, true),
 		Cap:           capReport(maxIterations, capOrigin),
 		Attempts:      config.Value{Value: strconv.Itoa(maxAttempts), Origin: attemptsOrigin},

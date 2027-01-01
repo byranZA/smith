@@ -313,38 +313,65 @@ func lagWarning(branch string, lag workbench.Lag) string {
 	return fmt.Sprintf("smith: warning: work branch %s is %d %s behind origin/%s: merge or rebase origin/%s into it\n", branch, lag.Commits, commits, lag.Base, lag.Base)
 }
 
-// settingsReport shows the work preset first, by name, as a one-off or as unset,
-// followed by its agent, model, effort and the other loop settings. It includes
-// triage labels only when the repo file sets one of them.
-func settingsReport(s loop.Settings) string {
+// presetFields formats each preset setting with its origin or as unset.
+func presetFields(p preset.Resolved) (string, string, string, string) {
+	if p.Origin == "" {
+		return "unset", "unset", "unset", "unset"
+	}
+	model, effort := p.Model, p.Effort
+	model.Value = cmp.Or(model.Value, "the agent's own default")
+	effort.Value = cmp.Or(effort.Value, "the agent's own default")
+	name := config.Value{Value: cmp.Or(p.Name, "one-off"), Origin: p.Origin}
+	return name.String(), p.Agent.String(), model.String(), effort.String()
+}
+
+// presetSummary names a resolved preset and the origin of each agent setting.
+func presetSummary(p preset.Resolved) string {
+	name, agent, model, effort := presetFields(p)
+	return fmt.Sprintf("%s, agent %s, model %s, effort %s", name, agent, model, effort)
+}
+
+// reviewReport shows the reviewer or the reason this execution skips review.
+func reviewReport(s loop.Settings, choices preset.Choice, execution tracker.Execution, interactive bool) string {
+	review, enabled := choices.Review()
+	switch {
+	case s.NoReview:
+		return "off (--no-review)"
+	case !enabled:
+		return "off (built-in default)"
+	case interactive:
+		return "off (--interactive)"
+	}
+	if reason := loop.ReviewBlock(execution); reason != "" {
+		return "off (" + reason + ")"
+	}
+	return presetSummary(review)
+}
+
+// settingsReport shows the work preset, review choice, task overrides and run settings.
+func settingsReport(s loop.Settings, choices preset.Choice, execution tracker.Execution, interactive bool) string {
 	var b strings.Builder
-	for _, setting := range []struct {
-		name  string
-		value config.Value
-	}{
-		{"preset", config.Value{Value: cmp.Or(s.Preset.Name, "one-off"), Origin: s.Preset.Origin}},
-		{"agent", s.Preset.Agent},
-		{"model", s.Preset.Model},
-		{"effort", s.Preset.Effort},
-		{"push", s.Push},
-		{"cap", s.Cap},
-		{"attempts", s.Attempts},
-		{"stack", s.Stack},
-	} {
-		if setting.name == "stack" && setting.value.Value == "" {
-			if s.StackDeclared {
-				fmt.Fprintf(&b, "%-7s off (--stack turns it on)\n", "stack:")
-			}
+	name, agent, model, effort := presetFields(s.Preset)
+	fmt.Fprintf(&b, "preset: %s\nagent:  %s\nmodel:  %s\neffort: %s\n", name, agent, model, effort)
+	fmt.Fprintf(&b, "review: %s\n", reviewReport(s, choices, execution, interactive))
+	for _, task := range loop.Handable(execution, interactive) {
+		if len(task.Presets) == 0 {
 			continue
 		}
-		if setting.value.Origin == "" {
-			fmt.Fprintf(&b, "%-7s unset\n", setting.name+":")
+		overrides, err := choices.Task(task)
+		if err != nil {
+			fmt.Fprintf(&b, "warning: %v\n", err)
 			continue
 		}
-		if setting.value.Value == "" {
-			setting.value.Value = "the agent's own default"
+		if overrides.Origin == config.FromTaskLabel {
+			fmt.Fprintf(&b, "task #%d: %s\n", task.Number, presetSummary(overrides))
 		}
-		fmt.Fprintf(&b, "%-7s %s\n", setting.name+":", setting.value)
+	}
+	fmt.Fprintf(&b, "push:   %s\ncap:    %s\nattempts: %s\n", s.Push, s.Cap, s.Attempts)
+	if s.Stacks() {
+		fmt.Fprintf(&b, "stack:  %s\n", s.Stack)
+	} else if s.StackDeclared {
+		b.WriteString("stack:  off (--stack turns it on)\n")
 	}
 	labels := []struct {
 		name  string
@@ -617,7 +644,7 @@ func (w loopWiring) prepare(cmd *cobra.Command, ref tracker.Ref, l *loop.Loop, f
 	if err := w.warnOfSignIn(cmd, presets.Work().Agent.Value); err != nil {
 		return admitted.execution, err
 	}
-	if _, err := fmt.Fprint(cmd.OutOrStdout(), settingsReport(settings)); err != nil {
+	if _, err := fmt.Fprint(cmd.OutOrStdout(), settingsReport(settings, presets, admitted.execution, interactive)); err != nil {
 		return admitted.execution, fmt.Errorf("write report: %w", err)
 	}
 	return admitted.execution, nil
@@ -798,8 +825,9 @@ func newLoopListCmd(w loopWiring) *cobra.Command {
 force, the next task "smith loop run" would hand an agent, and what remains of
 the execution. It also names the work branch and the base branch a run would
 use, derived as "smith loop run" derives them, and creates neither. It changes
-nothing, and exits 0 once the issue is read, whatever it holds. With no work
-preset it reports the agent as unset.
+nothing, and exits 0 once the issue is read, whatever it holds. It shows the
+work and review presets, task overrides and their sources. If the loop file
+is missing, it reports that and still lists the tasks.
 
 ` + exits(0, 1),
 		Example: `  smith loop list 42
@@ -829,10 +857,13 @@ preset it reports the agent as unset.
 				return reportInvalid(cmd, err)
 			}
 			personal, err := w.personal()
-			if err != nil && !errors.Is(err, os.ErrNotExist) {
+			var notice string
+			if errors.Is(err, os.ErrNotExist) {
+				notice = fmt.Sprintf("loop file: missing (%v)\n", err)
+			} else if err != nil {
 				return reportInvalid(cmd, err)
 			}
-			settings, _, err := loop.ResolveRepoSettings(flags, file, personal.Limits)
+			settings, choices, err := loop.ResolveSettings(flags, file, personal)
 			if err != nil {
 				return reportInvalid(cmd, fmt.Errorf("resolve loop settings: %w", err))
 			}
@@ -856,7 +887,7 @@ preset it reports the agent as unset.
 			if *asJSON {
 				return writeDocument(cmd.OutOrStdout(), newLoopListDocument(execution, loop.Survey(execution), workBranch))
 			}
-			report := settingsReport(settings) + branchReport(workBranch, workBase) + listReport(execution, loop.Survey(execution))
+			report := notice + settingsReport(settings, choices, execution, false) + branchReport(workBranch, workBase) + listReport(execution, loop.Survey(execution))
 			if _, err := fmt.Fprint(cmd.OutOrStdout(), report); err != nil {
 				return fmt.Errorf("write report: %w", err)
 			}

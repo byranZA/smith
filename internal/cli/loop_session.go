@@ -116,7 +116,7 @@ func (w loopWiring) startSession(cmd *cobra.Command, ref tracker.Ref, run sessio
 			return reportInvalid(cmd, err)
 		}
 	}
-	if _, err := fmt.Fprint(cmd.OutOrStdout(), settingsReport(plan.settings)); err != nil {
+	if _, err := fmt.Fprint(cmd.OutOrStdout(), settingsReport(plan.settings, plan.presets, admitted.execution, false)); err != nil {
 		return fmt.Errorf("write report: %w", err)
 	}
 	if plan.source.Cut {

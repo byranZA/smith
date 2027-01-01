@@ -14,7 +14,7 @@ import (
 // refuses a task whose preset presets cannot resolve.
 func Agents(presets preset.Choice, execution tracker.Execution, interactive bool) ([]string, error) {
 	var names []string
-	for _, task := range handable(execution, interactive) {
+	for _, task := range Handable(execution, interactive) {
 		resolved, err := presets.Task(task)
 		if err != nil {
 			return nil, fmt.Errorf("choose a preset: %w", err)
@@ -29,10 +29,10 @@ func Agents(presets preset.Choice, execution tracker.Execution, interactive bool
 	return names, nil
 }
 
-// handable is the tasks of execution a run may hand to an agent: interactive,
+// Handable is the tasks of execution a run may hand to an agent: interactive,
 // the task Pairing hands out alone, and otherwise every open task meant for an
 // agent, blocked or not.
-func handable(execution tracker.Execution, interactive bool) []tracker.Task {
+func Handable(execution tracker.Execution, interactive bool) []tracker.Task {
 	if interactive {
 		next, ok := Pairing(execution)
 		if !ok {

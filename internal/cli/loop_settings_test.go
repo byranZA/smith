@@ -58,25 +58,36 @@ func TestLoopRunHelpExplainsWhichAgentGetsTheModelOverride(t *testing.T) {
 	}
 }
 
-func TestLoopListReportsAnUntouchedStarterAsClaudeWithItsOwnDefaults(t *testing.T) {
+func TestLoopListReportsTheLoopFilePresetWithItsOwnDefaults(t *testing.T) {
 	gh := &fakeTracker{issues: map[string]string{"42": specJSON(43), "43": taskJSON(43, "CLOSED", "ready-for-agent")}}
-	w, _ := repoWith(t, gh, &idleAgent{}, "")
-	home := t.TempDir()
-	if _, _, code := runRepoInit(t, rootOf(t, w), rootOf(t, w), home, "--agent", "claude"); code != 0 {
-		t.Fatalf("repo init exit %d", code)
-	}
+	w := loopWith(t, gh, &idleAgent{}, "presets: {claude: {agent: claude}}\nroles: {work: claude}\n")
 
 	stdout, stderr, code := runLoopListIn(t, w, "42")
 
-	want := "preset: claude (repo file)\n" +
-		"agent:  claude (repo file)\n" +
-		"model:  the agent's own default (repo file)\n" +
-		"effort: the agent's own default (repo file)\n" +
+	want := "preset: claude (loop file)\n" +
+		"agent:  claude (loop file)\n" +
+		"model:  the agent's own default (loop file)\n" +
+		"effort: the agent's own default (loop file)\n" +
+		"review: off (built-in default)\n" +
 		"push:   on (built-in default)\n" +
 		"cap:    none (built-in default)\n" +
 		"attempts: 2 (built-in default)\n"
 	if code != 0 || !strings.HasPrefix(stdout, want) {
 		t.Errorf("exit %d, stdout %q, stderr %q; want 0 and the settings\n%s", code, stdout, stderr, want)
+	}
+}
+
+func TestLoopRunReportsTheReviewPresetWithFlagOverrides(t *testing.T) {
+	t.Parallel()
+	gh := readySpec()
+	launcher := &recordingAgent{fakeAgent: fakeAgent{gh: gh}}
+	w := loopWith(t, gh, launcher, opusLoopFile+"  review: codex\n")
+
+	stdout, stderr, code := runLoopRun(t, w, "42", "--effort", "low", "--max-iterations", "1")
+
+	want := "review: codex (loop file), agent codex (loop file), model gpt-6.1-sol (loop file), effort low (flag)\n"
+	if code != 1 || !strings.Contains(stdout, "reached the cap of 1 agent runs") || !strings.Contains(stdout, want) {
+		t.Errorf("loop run exited %d, stdout %q, stderr %q, want %q before stopping at the cap", code, stdout, stderr, want)
 	}
 }
 
