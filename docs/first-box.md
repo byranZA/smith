@@ -31,7 +31,7 @@ Check the blueprint before provisioning.
 smith blueprint check loop-box
 ```
 
-Confirm the resolved repo and tools. This offline check cannot verify that GitHub accepts your token.
+Confirm the resolved repo and tools. If the output says setup would refuse the blueprint, fix each unresolved file or environment reference before continuing. This offline check cannot verify that GitHub accepts your token.
 
 ## Provision the box
 
@@ -42,7 +42,7 @@ smith machine setup root@203.0.113.10 --name dev --blueprint loop-box
 smith machine status dev
 ```
 
-After setup, `dev` points to the address Smith verified. If your version supports [agent login](blueprints.md#the-agents-credential), sign in on the box from your laptop.
+After setup, `dev` points to the address Smith verified. If you already signed in during setup, skip the next command. Otherwise, on versions with [agent login](blueprints.md#the-agents-credential), sign in from your laptop.
 
 ```sh
 smith machine auth dev claude

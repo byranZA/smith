@@ -9,7 +9,7 @@
 | Keep a run going after I disconnect | [Run your first issue on a VPS](first-box.md) |
 | Work on the box myself | [Start and attach to a session](sessions.md#the-working-loop) |
 | Find out why a run stopped | [Outcomes and stop reports](loop.md#smith-loop-run) |
-| Upgrade an existing installation | [Update Smith](install.md#update-smith) and [check release notes](releases/) |
+| Upgrade an existing installation | [Update Smith](install.md#update-smith) and [read the v0.3.0 upgrade guide](releases/v0.3.0.md#upgrading) |
 
 For help matching your installed version, use a command's `--help`. Current builds also include `smith help agents` for coding agents, `smith help json` for automation and `smith help exit-codes` for scripts.
 
@@ -18,7 +18,7 @@ For help matching your installed version, use a command's `--help`. Current buil
 | Guide | What you'll find |
 | --- | --- |
 | [Installation](install.md) | Platform downloads, checksums, source builds and updates |
-| [The loop](loop.md) | GitHub labels and blockers, work branches, agent permissions, presets, preparation, stacks and review |
+| [The loop](loop.md) | GitHub labels and blockers, work branches, agent permissions, presets, limits, preparation, stacks, Smith tools, attempt reports and review |
 | [Blueprints and preferences](blueprints.md) | Repo and tool declarations, credentials, file placement and agent login |
 | [Provider adapters](providers.md) | Create a server with your provider's CLI |
 | [Provisioning](provisioning.md) | SSH prerequisites, Tailscale, hardening, memory and Docker ports |
