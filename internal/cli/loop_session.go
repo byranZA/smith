@@ -15,6 +15,7 @@ import (
 	"github.com/byranZA/smith/internal/connection"
 	"github.com/byranZA/smith/internal/hint"
 	"github.com/byranZA/smith/internal/loop"
+	"github.com/byranZA/smith/internal/loopfile"
 	"github.com/byranZA/smith/internal/preset"
 	"github.com/byranZA/smith/internal/relay"
 	"github.com/byranZA/smith/internal/repofile"
@@ -68,13 +69,17 @@ func (w loopWiring) startSession(cmd *cobra.Command, ref tracker.Ref, run sessio
 		return reportInvalid(cmd, err)
 	}
 	req := session.StartRequest{Repo: run.repo, Branch: run.branch, Base: run.base}
+	personal, err := w.personal()
+	if err != nil {
+		return reportInvalid(cmd, err)
+	}
 	run.flags.Stack = true
-	settings, presets, source, err := w.effective(cmd, env, clone, req, run.flags)
+	plan, err := w.effective(cmd, env, clone, req, run.flags, personal)
 	if err != nil {
 		return reportInvalid(cmd, err)
 	}
 	gh := session.UnderMise(env, w.ghIn(clone), run.repo, "")
-	admitted, err := w.admit(cmd, ref, settings, gh, false)
+	admitted, err := w.admit(cmd, ref, plan.settings, gh, false)
 	if err != nil {
 		return err
 	}
@@ -82,43 +87,40 @@ func (w loopWiring) startSession(cmd *cobra.Command, ref tracker.Ref, run sessio
 	branch := cmp.Or(run.branch, workbench.Branch(number, title))
 	if req.Branch == "" {
 		req.Branch = branch
-		derived, chosen, at, err := w.effective(cmd, env, clone, req, run.flags)
+		derived, err := w.effective(cmd, env, clone, req, run.flags, personal)
 		if err != nil {
 			return reportInvalid(cmd, err)
 		}
-		if derived != settings {
-			admitted, err = w.admit(cmd, ref, derived, gh, false)
+		if derived.settings != plan.settings {
+			admitted, err = w.admit(cmd, ref, derived.settings, gh, false)
 			if err != nil {
 				return err
 			}
 		}
-		settings, presets, source = derived, chosen, at
-	}
-	if err := checkPresets(cmd, presets, admitted.execution); err != nil {
-		return err
+		plan = derived
 	}
 	lookPath := func(name string) (string, error) {
 		return session.LookPath(cmd.Context(), env, w.mise, run.repo, branch, name)
 	}
-	if err := installed(cmd, presets, admitted.execution, false, lookPath); err != nil {
+	if err := checkAgents(cmd, plan.presets, admitted.execution, false, plan.reviewEjected, lookPath); err != nil {
 		return err
 	}
 	if err := refuseLive(cmd, env, run.repo, branch); err != nil {
 		return reportInvalid(cmd, err)
 	}
-	if err := w.refuseHeldStackOf(cmd, settings, clone); err != nil {
+	if err := w.refuseHeldStackOf(cmd, plan.settings, clone); err != nil {
 		return err
 	}
-	if source.Dir != "" {
-		if err := placementsOf(box, run.repo, w, inv).Check(cmd.Context(), source.Dir); err != nil {
+	if plan.source.Dir != "" {
+		if err := placementsOf(box, run.repo, w, inv).Check(cmd.Context(), plan.source.Dir); err != nil {
 			return reportInvalid(cmd, err)
 		}
 	}
-	if _, err := fmt.Fprint(cmd.OutOrStdout(), settingsReport(settings)); err != nil {
+	if _, err := fmt.Fprint(cmd.OutOrStdout(), settingsReport(plan.settings)); err != nil {
 		return fmt.Errorf("write report: %w", err)
 	}
-	if source.Cut {
-		req.Base = source.Ref
+	if plan.source.Cut {
+		req.Base = plan.source.Ref
 	}
 	req.Command = rootCommand(cmd, run.issue, branch)
 	started, err := session.Start(cmd.Context(), env, req)
@@ -204,72 +206,79 @@ func writeLoopStarted(cmd *cobra.Command, inv hint.Invocation, s session.Session
 	return nil
 }
 
-// effective resolves the loop settings, flags over the repo file over the
-// built-in defaults, with the preset choice that picks each task's preset, and
-// checks the loop prompt, as the root process of the session req stands up
-// will find them: in the branch's checkout when it has one, else at the commit
-// its checkout will hold. It answers with where it read them, and creates no
-// worktree and no branch.
-func (w loopWiring) effective(cmd *cobra.Command, env session.Env, clone string, req session.StartRequest, flags loop.Flags) (loop.Settings, preset.Choice, session.Source, error) {
-	source, err := session.SourceOf(cmd.Context(), env, req)
-	if err != nil {
-		return loop.Settings{}, preset.Choice{}, session.Source{}, fmt.Errorf("find the loop settings a session would run: %w", err)
-	}
-	if source.Dir == "" {
-		settings, presets, err := w.committed(cmd, clone, source.Ref, flags)
-		return settings, presets, source, err
-	}
-	settings, presets, err := w.checkedOut(cmd.Context(), source.Dir, flags)
-	return settings, presets, source, err
+// sessionPlan holds the settings and prompts' source for a session before it starts.
+type sessionPlan struct {
+	settings      loop.Settings
+	presets       preset.Choice
+	source        session.Source
+	reviewEjected bool
 }
 
-// checkedOut resolves the loop settings and preset choice, and checks the
-// loop prompt, as the checkout at dir holds them, committed or not.
-func (w loopWiring) checkedOut(ctx context.Context, dir string, flags loop.Flags) (loop.Settings, preset.Choice, error) {
+// effective resolves the run against the personal catalogue and the repo files
+// the session will see, checking both prompts before creating a worktree.
+func (w loopWiring) effective(cmd *cobra.Command, env session.Env, clone string, req session.StartRequest, flags loop.Flags, personal loopfile.File) (sessionPlan, error) {
+	source, err := session.SourceOf(cmd.Context(), env, req)
+	if err != nil {
+		return sessionPlan{}, fmt.Errorf("find the loop settings a session would run: %w", err)
+	}
+	var file repofile.File
+	var ejected bool
+	if source.Dir == "" {
+		file, ejected, err = w.committed(cmd, clone, source.Ref)
+	} else {
+		file, ejected, err = w.checkedOut(cmd.Context(), source.Dir)
+	}
+	if err != nil {
+		return sessionPlan{}, err
+	}
+	settings, presets, err := loop.ResolveSettings(flags, file, personal)
+	if err != nil {
+		return sessionPlan{}, fmt.Errorf("resolve loop settings: %w", err)
+	}
+	if flags.NoReview {
+		presets = presets.WithoutReview()
+	}
+	return sessionPlan{settings: settings, presets: presets, source: source, reviewEjected: ejected}, nil
+}
+
+// checkedOut reads the repo file and checks the prompts in the existing checkout.
+func (w loopWiring) checkedOut(ctx context.Context, dir string) (repofile.File, bool, error) {
 	home, err := w.home()
 	if err != nil {
-		return loop.Settings{}, preset.Choice{}, err
+		return repofile.File{}, false, err
 	}
 	repo, err := repofile.Locate(ctx, w.git, dir, home)
 	if err != nil {
-		return loop.Settings{}, preset.Choice{}, fmt.Errorf("resolve loop settings in %s: %w", dir, err)
+		return repofile.File{}, false, fmt.Errorf("resolve loop settings in %s: %w", dir, err)
 	}
-	settings, presets, err := settingsIn(repo, flags, nil)
+	file, err := repofile.Load(repo)
 	if err != nil {
-		return loop.Settings{}, preset.Choice{}, err
+		return repofile.File{}, false, fmt.Errorf("resolve loop settings: %w", err)
 	}
 	if _, err := promptIn(repo); err != nil {
-		return loop.Settings{}, preset.Choice{}, err
+		return repofile.File{}, false, err
 	}
-	if _, _, err := reviewPromptIn(repo); err != nil {
-		return loop.Settings{}, preset.Choice{}, err
-	}
-	return settings, presets, nil
+	_, ejected, err := reviewPromptIn(repo)
+	return file, ejected, err
 }
 
-// committed resolves the loop settings, flags over the repo file over the
-// built-in defaults, with the preset choice, and checks the loop prompt, as
-// ref holds them in the git repo at clone, reading no checkout.
-func (w loopWiring) committed(cmd *cobra.Command, clone, ref string, flags loop.Flags) (loop.Settings, preset.Choice, error) {
+// committed reads the repo file and checks the prompts at ref without a checkout.
+func (w loopWiring) committed(cmd *cobra.Command, clone, ref string) (repofile.File, bool, error) {
 	commit, err := repofile.Committed(cmd.Context(), w.git, clone, ref)
 	if err != nil {
-		return loop.Settings{}, preset.Choice{}, fmt.Errorf("resolve loop settings: %w", err)
-	}
-	settings, presets, err := loop.ResolveRepoSettings(flags, commit.File)
-	if err != nil {
-		return loop.Settings{}, preset.Choice{}, fmt.Errorf("resolve loop settings: %w", err)
+		return repofile.File{}, false, fmt.Errorf("resolve loop settings: %w", err)
 	}
 	if commit.Ejected {
 		if _, err := loop.ParsePrompt(ref+":.smith/prompt.md", commit.Prompt); err != nil {
-			return loop.Settings{}, preset.Choice{}, fmt.Errorf("load loop prompt: %w", err)
+			return repofile.File{}, false, fmt.Errorf("load loop prompt: %w", err)
 		}
 	}
 	if commit.ReviewEjected {
 		if _, err := loop.ParseReviewPrompt(ref+":.smith/review.md", commit.ReviewPrompt); err != nil {
-			return loop.Settings{}, preset.Choice{}, fmt.Errorf("load review prompt: %w", err)
+			return repofile.File{}, false, fmt.Errorf("load review prompt: %w", err)
 		}
 	}
-	return settings, presets, nil
+	return commit.File, commit.ReviewEjected, nil
 }
 
 // dirExec launches commands from dir, the way gh finds the repo whose issues

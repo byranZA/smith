@@ -62,7 +62,7 @@ type Settings struct {
 	StackRuns bool
 }
 
-// ResolveSettings resolves a local run's personal presets and shared repo settings.
+// ResolveSettings resolves a run's personal presets and shared repo settings.
 func ResolveSettings(flags Flags, file repofile.File, personal loopfile.File) (Settings, preset.Choice, error) {
 	choice, err := preset.Choose(personal, flags.Preset)
 	if err != nil {
@@ -71,7 +71,7 @@ func ResolveSettings(flags Flags, file repofile.File, personal loopfile.File) (S
 	return resolveSettings(flags, file, choice)
 }
 
-// ResolveRepoSettings resolves the settings for list and session preflight.
+// ResolveRepoSettings resolves the settings for list.
 func ResolveRepoSettings(flags Flags, file repofile.File) (Settings, preset.Choice, error) {
 	choice, err := preset.ChooseRepo(loopfile.File{Presets: file.Presets, Roles: file.Roles}, flags.Preset)
 	if err != nil {

@@ -208,33 +208,17 @@ func (w loopWiring) personal() (loopfile.File, error) {
 	return file, nil
 }
 
-// settings resolves the settings for the checkout smith runs from, using personal presets for local runs.
-func (w loopWiring) settings(ctx context.Context, flags loop.Flags, personal *loopfile.File) (loop.Settings, preset.Choice, error) {
+// repoFile reads the shared settings from the invocation checkout.
+func (w loopWiring) repoFile(ctx context.Context) (repofile.File, error) {
 	repo, err := w.repo(ctx)
 	if err != nil {
-		return loop.Settings{}, preset.Choice{}, fmt.Errorf("resolve loop settings: %w", err)
+		return repofile.File{}, fmt.Errorf("resolve loop settings: %w", err)
 	}
-	return settingsIn(repo, flags, personal)
-}
-
-// settingsIn resolves the loop settings for repo as its checkout holds them,
-// using the personal loop file when supplied and the repo file for shared settings.
-func settingsIn(repo repofile.Repo, flags loop.Flags, personal *loopfile.File) (loop.Settings, preset.Choice, error) {
 	file, err := repofile.Load(repo)
 	if err != nil {
-		return loop.Settings{}, preset.Choice{}, fmt.Errorf("resolve loop settings: %w", err)
+		return repofile.File{}, fmt.Errorf("resolve loop settings: %w", err)
 	}
-	var settings loop.Settings
-	var choice preset.Choice
-	if personal == nil {
-		settings, choice, err = loop.ResolveRepoSettings(flags, file)
-	} else {
-		settings, choice, err = loop.ResolveSettings(flags, file, *personal)
-	}
-	if err != nil {
-		return loop.Settings{}, preset.Choice{}, fmt.Errorf("resolve loop settings: %w", err)
-	}
-	return settings, choice, nil
+	return file, nil
 }
 
 // prompt loads the loop prompt for the repo smith is run from: its ejected
@@ -454,7 +438,7 @@ repos. On a box it can use passwordless sudo and reach other repos and
 provisioned secrets. A worktree offers no isolation. Use a dedicated environment
 with scoped credentials for isolation.
 
-Local runs require ~/.smith/loop.yaml. Run smith init to create it.
+Runs require ~/.smith/loop.yaml on the execution host. Run smith init to create it.
 Choose an agent with --agent or a preset with --preset. Otherwise each task
 uses its preset:<name> label, then roles.work. Set roles.review to enable
 review of a completed unattended execution.
@@ -518,7 +502,7 @@ started again.`, "With nobody at the terminal, --interactive refuses at once, na
 				return reportInvalid(cmd, err)
 			}
 			l := loop.Loop{Recorder: recorder, Progress: cmd.ErrOrStderr(), Limits: limits, Launcher: w.launcher, Preparer: w.preparer, Hostname: w.hostname, Box: invocation(cmd, "loop run", nil).Box}
-			execution, err := w.prepare(cmd, ref, &l, flags, branch, base, interactive, onBox)
+			execution, err := w.prepare(cmd, ref, &l, flags, branch, base, interactive)
 			if err != nil {
 				return abort(cmd, l, ref, execution, interactive, err)
 			}
@@ -560,18 +544,18 @@ started again.`, "With nobody at the terminal, --interactive refuses at once, na
 // refusal, which may already be reported on cmd, l holds as much as was set
 // up and the execution is what was admitted, if anything, so the run can be
 // aborted. Interactive, it checks only the agent of the task it will hand out.
-func (w loopWiring) prepare(cmd *cobra.Command, ref tracker.Ref, l *loop.Loop, flags loop.Flags, branch, base string, interactive, onBox bool) (tracker.Execution, error) {
-	var personal *loopfile.File
-	if !onBox {
-		file, err := w.personal()
-		if err != nil {
-			return tracker.Execution{}, err
-		}
-		personal = &file
-	}
-	settings, presets, err := w.settings(cmd.Context(), flags, personal)
+func (w loopWiring) prepare(cmd *cobra.Command, ref tracker.Ref, l *loop.Loop, flags loop.Flags, branch, base string, interactive bool) (tracker.Execution, error) {
+	personal, err := w.personal()
 	if err != nil {
 		return tracker.Execution{}, err
+	}
+	file, err := w.repoFile(cmd.Context())
+	if err != nil {
+		return tracker.Execution{}, err
+	}
+	settings, presets, err := loop.ResolveSettings(flags, file, personal)
+	if err != nil {
+		return tracker.Execution{}, fmt.Errorf("resolve loop settings: %w", err)
 	}
 	if flags.NoReview {
 		_, l.NoReview = presets.Review()
@@ -592,20 +576,7 @@ func (w loopWiring) prepare(cmd *cobra.Command, ref tracker.Ref, l *loop.Loop, f
 	if err != nil {
 		return tracker.Execution{}, err
 	}
-	if resolved, ok := presets.Review(); ok && !interactive && !ejected {
-		allowed, err := loop.AllowsBuiltinReview(resolved.Agent.Value, admitted.execution)
-		if err != nil {
-			return admitted.execution, reportInvalid(cmd, err)
-		}
-		if !allowed {
-			return admitted.execution, reportInvalid(cmd, fmt.Errorf("the review would run on %s, which has no subagents, and the built-in review prompt needs them: "+
-				"eject the review prompt with `smith loop prompt review > .smith/review.md` and point it at a subagent tool, or pass --no-review", resolved.Agent.Value))
-		}
-	}
-	if err := checkPresets(cmd, presets, admitted.execution); err != nil {
-		return admitted.execution, err
-	}
-	if err := installed(cmd, presets, admitted.execution, interactive, w.lookPath); err != nil {
+	if err := checkAgents(cmd, presets, admitted.execution, interactive, ejected, w.lookPath); err != nil {
 		return admitted.execution, err
 	}
 	l.Tracker, l.Presets, l.Prompt = admitted.github, presets, prompt
@@ -711,10 +682,22 @@ type admission struct {
 	execution tracker.Execution
 }
 
-// installed refuses, reported on cmd, any agent lookPath cannot find among
-// those a run of execution hands tasks to under presets, interactive or not,
-// so a run fails before it starts rather than on the task that needs it.
-func installed(cmd *cobra.Command, presets preset.Choice, execution tracker.Execution, interactive bool, lookPath func(name string) (string, error)) error {
+// checkAgents validates the execution's presets, review prompt compatibility and
+// installation on the execution host before the run starts.
+func checkAgents(cmd *cobra.Command, presets preset.Choice, execution tracker.Execution, interactive, ejected bool, lookPath func(string) (string, error)) error {
+	if err := presets.Check(execution); err != nil {
+		return reportInvalid(cmd, fmt.Errorf("choose the presets of %s: %w", loop.Name(execution), err))
+	}
+	if resolved, ok := presets.Review(); ok && !interactive && !ejected {
+		allowed, err := loop.AllowsBuiltinReview(resolved.Agent.Value, execution)
+		if err != nil {
+			return reportInvalid(cmd, err)
+		}
+		if !allowed {
+			return reportInvalid(cmd, fmt.Errorf("the review would run on %s, which has no subagents, and the built-in review prompt needs them: "+
+				"eject the review prompt with `smith loop prompt review > .smith/review.md` and point it at a subagent tool, or pass --no-review", resolved.Agent.Value))
+		}
+	}
 	names, err := loop.Agents(presets, execution, interactive)
 	if err != nil {
 		return reportInvalid(cmd, fmt.Errorf("choose the agents of %s: %w", loop.Name(execution), err))
@@ -731,7 +714,7 @@ func installed(cmd *cobra.Command, presets preset.Choice, execution tracker.Exec
 // triage labels the repo lacks, and reads and admits the execution ref names
 // through gh, as a run attached to the terminal when interactive. Each refusal is already reported
 // on cmd. Whether its agents are installed is the caller's to check, with
-// installed, against the PATH the run will have.
+// checkAgents, against the PATH the run will have.
 func (w loopWiring) admit(cmd *cobra.Command, ref tracker.Ref, settings loop.Settings, gh tracker.Runner, interactive bool) (admission, error) {
 	github := tracker.NewGitHub(gh, settings.Labels())
 	if err := warnOfLabels(cmd, github, settings); err != nil {
@@ -749,16 +732,6 @@ func (w loopWiring) admit(cmd *cobra.Command, ref tracker.Ref, settings loop.Set
 		return admission{}, reportInvalid(cmd, err)
 	}
 	return admission{github: github, execution: execution}, nil
-}
-
-// checkPresets refuses, reported on cmd, an execution with an open task whose
-// preset presets cannot choose, so a run fails before its work branch is set
-// up or any agent runs.
-func checkPresets(cmd *cobra.Command, presets preset.Choice, execution tracker.Execution) error {
-	if err := presets.Check(execution); err != nil {
-		return reportInvalid(cmd, fmt.Errorf("choose the presets of %s: %w", loop.Name(execution), err))
-	}
-	return nil
 }
 
 // runLoop works execution with l, unattended to completion or, when
@@ -851,9 +824,13 @@ preset it reports the agent as unset.
 			if cmd.Flags().Changed("max-attempts") {
 				flags.MaxAttempts = &limits.MaxAttempts
 			}
-			settings, _, err := w.settings(cmd.Context(), flags, nil)
+			file, err := w.repoFile(cmd.Context())
 			if err != nil {
 				return reportInvalid(cmd, err)
+			}
+			settings, _, err := loop.ResolveRepoSettings(flags, file)
+			if err != nil {
+				return reportInvalid(cmd, fmt.Errorf("resolve loop settings: %w", err))
 			}
 			github := tracker.NewGitHub(w.gh, settings.Labels())
 			number, err := github.Local(cmd.Context(), ref)

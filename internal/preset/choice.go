@@ -108,7 +108,7 @@ func Choose(file loopfile.File, flags Flags) (Choice, error) {
 	return choose(file, flags, config.FromLoopFile)
 }
 
-// ChooseRepo resolves the presets used by the existing list and session paths.
+// ChooseRepo resolves the presets used by the existing list path.
 func ChooseRepo(file loopfile.File, flags Flags) (Choice, error) {
 	return choose(file, flags, config.FromRepoFile)
 }

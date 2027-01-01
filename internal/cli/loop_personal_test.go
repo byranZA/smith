@@ -90,23 +90,41 @@ func (a *reviewingAgent) Launch(ctx context.Context, cmd agent.Command) error {
 	return nil
 }
 
-func TestLoopRunReviewsTheBranchWithThePersonalReviewerAfterWork(t *testing.T) {
+func TestLoopRunSelectsWorkAndReviewFromPersonalPresets(t *testing.T) {
 	t.Parallel()
-	gh := readySpec()
-	launcher := &reviewingAgent{
-		recordingAgent: recordingAgent{fakeAgent: fakeAgent{gh: gh}},
-		findings:       filepath.Join(t.TempDir(), "review-42.json"),
-	}
-	w := withLoopFile(t, loopWiring{gh: gh, launcher: launcher, lookPath: onPath}, opusLoopFile+"  review: codex\n")
-	w.bench = func(_ context.Context, _ string, req workbench.Request) (loop.Bench, workbench.Lag, error) {
-		return reviewingBench{benchAt: benchAt{branch: workbench.Branch(req.Number, req.Title)}, file: launcher.findings}, workbench.Lag{}, nil
-	}
+	for _, tt := range []struct {
+		name, file, label string
+		flags             []string
+		worker, reviewer  string
+		model             string
+	}{
+		{"work role", opusLoopFile + "  review: codex\n", "", nil, "claude", "codex", "gpt-6.1-sol"},
+		{"label without a work role", "presets: {hard: {agent: codex}, audit: {agent: claude, model: opus}}\nroles: {review: audit}\n", "hard", nil, "codex", "claude", "opus"},
+		{"pin over a missing label", opusLoopFile + "  review: opus\n", "missing", []string{"--preset", "codex"}, "codex", "codex", "gpt-6.1-sol"},
+		{"model pins work alone", opusLoopFile + "  review: codex\n", "missing", []string{"--model", "example"}, "claude", "codex", "example"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			gh := readySpec()
+			if tt.label != "" {
+				gh.issues["43"] = presetTask(43, "OPEN", tt.label)
+			}
+			launcher := &reviewingAgent{
+				recordingAgent: recordingAgent{fakeAgent: fakeAgent{gh: gh}},
+				findings:       filepath.Join(t.TempDir(), "review-42.json"),
+			}
+			w := loopWith(t, gh, launcher, tt.file)
+			w.bench = func(_ context.Context, _ string, req workbench.Request) (loop.Bench, workbench.Lag, error) {
+				return reviewingBench{benchAt: benchAt{branch: workbench.Branch(req.Number, req.Title)}, file: launcher.findings}, workbench.Lag{}, nil
+			}
 
-	_, stderr, code := runLoopRun(t, w, "42")
+			_, stderr, code := runLoopRun(t, w, "42", tt.flags...)
 
-	cmds := launcher.commands
-	if code != 0 || len(cmds) != 2 || cmds[0].Name != "claude" || cmds[1].Name != "codex" || cmds[1].Dir != "/bench/review" || !containsRun(cmds[1].Args, []string{"--model", "gpt-6.1-sol"}) {
-		t.Errorf("loop run exited %d, stderr %q, launches %d, want claude followed by codex reviewing the branch with gpt-6.1-sol", code, stderr, len(cmds))
+			cmds := launcher.commands
+			if code != 0 || len(cmds) != 2 || cmds[0].Name != tt.worker || cmds[1].Name != tt.reviewer || cmds[1].Dir != "/bench/review" || !containsRun(cmds[1].Args, []string{"--model", tt.model}) {
+				t.Errorf("loop run %v exited %d, stderr %q, launches %+v, want %s followed by %s reviewing the branch with %s", tt.flags, code, stderr, cmds, tt.worker, tt.reviewer, tt.model)
+			}
+		})
 	}
 }
 

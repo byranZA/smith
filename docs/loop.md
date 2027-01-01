@@ -108,7 +108,7 @@ While an agent runs on a task, the loop labels the task `smith:working` on GitHu
 
 ### The review
 
-For a local run, set `roles.review` in your [loop file](#presets-and-roles) to enable review. Leave it unset to skip review.
+Set `roles.review` in your [loop file](#presets-and-roles) to enable review. Leave it unset to skip review.
 
 An unattended run reviews when `roles.review` is set, every task is closed, and the issue is not labelled `smith:reviewed`. So it reviews once, after the run has worked the last task, and a run on a spec whose tasks were all closed earlier only reviews. It does not review a spec with a task left for a human, blocked or skipped, a child task run on its own (its spec's run reviews the whole branch), or an `--interactive` run. A task with no parent reviews as a spec of its own. A child task run on its own that leaves its spec with every task closed and unreviewed ends its report with a `hint:` line saying `smith loop run <spec>` reviews it; there is none while the spec has open tasks, once it is reviewed, or with `roles.review` unset. A standalone task is reviewed on its own work branch and its review files tasks as its sub-issues; the run then reads it as a spec of the same number on the same branch and works those tasks, and the task's own issue stays closed throughout.
 
@@ -167,16 +167,16 @@ With no terminal attached, `--interactive` refuses at once and exits 1, before i
 
 On a box, `smith loop run <issue> --repo <name>` runs the loop in a **loop-driven session** instead of in your terminal, so the run outlives your SSH connection ([ADR-0017](./adr/0017-the-loop-starts-its-own-session-on-a-box.md)). `<name>` is a repo the box's blueprint declares. It works in four steps:
 
-1. **Preflight, in your terminal.** smith resolves the settings from the flags and the repo file, and checks the ejected prompt, as the session's root process will find them: in the work branch's worktree when a stopped session left one, uncommitted changes included; else at the work branch's tip when the clone holds it; else on the base the branch will be cut from, fetched first (`--base`, else the base the blueprint declares, else the clone's default branch, as origin holds it). It reads and admits the issue through `gh` in the repo's clone, and finds the agent on the `PATH` the session's root process will have: under the same `mise exec`, in the work branch's worktree, or in the repo's directory while that worktree does not exist yet. Any refusal is reported here, exactly as a foreground run reports it, and nothing is created: no session, no worktree, no work branch.
+1. **Preflight, in your terminal.** Smith resolves presets from the box's loop file and the run flags. It reads shared settings and checks ejected prompts in the work branch's existing worktree, including uncommitted changes. Without a worktree, it reads the branch tip in the clone. For a new branch, it fetches the base first and reads that commit. The base comes from `--base`, then the blueprint, then the clone's default branch on origin. Smith admits the issue through `gh` in the clone and checks the selected agents under the session's `mise exec`. It uses the worktree when available and the repo directory otherwise. A refusal stops the run before Smith creates a session, worktree or work branch.
 2. **The work branch** is `--branch`, else `smith/<n>-<slug>` from the issue (see [The work branch](#the-work-branch)). The session is named after it the way every session is: `<repo>-<branch>`, so spec #305 in repo `smith` runs in session `smith-smith-305-<slug>`, and `--branch feat/x` in `smith-feat-x`.
 3. **One session per branch.** A live session on the work branch, human-driven or loop-driven, refuses the run, naming the session and the commands to attach to it or stop it. A stopped one hands over its worktree: the loop-driven session starts in it, and the loop adopts the branch.
 4. **The session starts and smith returns.** The session's root process is `smith loop run <issue>` with the same flags, no `--repo`, and `--branch` set to the work branch, so the session ends when the loop does. smith prints the settings block, as `list` does, then the session's name and the commands to watch it, and exits 0:
 
 ```text
-preset: opus (repo file)
-agent:  claude (repo file)
-model:  opus (repo file)
-effort: high (repo file)
+preset: opus (loop file)
+agent:  claude (loop file)
+model:  opus (loop file)
+effort: high (loop file)
 push:   on (built-in default)
 session smith-smith-305-run-the-loop-on-a-box is live on branch smith/305-run-the-loop-on-a-box of smith, driven by the loop
 attach: smith session attach smith-smith-305-run-the-loop-on-a-box
@@ -224,7 +224,7 @@ The model is passed to the agent verbatim. Effort is on smith's own scale (`low`
 
 ## The repo file
 
-`.smith/repo.yaml`, at the git repo's root, holds the settings everyone running the loop on the repo shares. Commit it. The file is optional. Without it, smith uses built-in defaults for settings such as push and triage labels. A local run takes its work and review presets from your [loop file](#presets-and-roles).
+`.smith/repo.yaml`, at the git repo's root, holds the settings everyone running the loop on the repo shares. Commit it. The file is optional. Without it, smith uses built-in defaults for settings such as push and triage labels. Each run takes its work and review presets from your [loop file](#presets-and-roles).
 
 ```yaml
 push: true
@@ -272,7 +272,7 @@ A **preset** is a named agent, model and effort, chosen whole, so a model never 
 
 A **role** is a job smith hands an agent. smith defines the roles, and `roles:` says which preset each one runs on. `work` works every task, unattended or with `--interactive`. `review` reviews the whole work branch once, after the last task closes, and is off unless the file sets it (see [the review](#the-review)). Each task that needs an agent must resolve one from a run flag, its label or `roles.work`.
 
-For a local run, Smith requires `~/.smith/loop.yaml` even with `--agent`. Run `smith init` to create a commented starter, or `smith init --agent claude` to set up Claude for work. With a blank starter, `smith loop run 42 --agent codex` runs Codex for that execution. Your choices apply across repositories.
+Smith requires `~/.smith/loop.yaml` on the execution host even with `--agent`. Run `smith init` to create a commented starter, or `smith init --agent claude` to set up Claude for work. With a blank starter, `smith loop run 42 --agent codex` runs Codex for that execution. Your choices apply across repositories.
 
 This loop file uses Claude for work and Codex for review.
 
@@ -312,7 +312,7 @@ A task can run on a preset of its own: a `preset:<name>` label on its issue, suc
 
 With no `roles.work`, a task can still run on its label. `--effort` alone keeps each task's preset and changes its effort. `--model` alone pins every task to the work preset, so it requires `roles.work` when tasks need an agent. Neither flag supplies an agent.
 
-Local runs check every open task meant for an agent before starting any agent. If one lacks an agent, set `roles.work` or pass `--agent` or `--preset` to the run. Straight after reading the spec, before any worktree is opened or agent started, the run checks each open task's label, and stops as `failed` on a task naming a preset the loop file does not define (`#N's label preset:missing names preset "missing", which the loop file does not define`) or carrying two labels (`#N carries the labels preset:opus and preset:codex: a task runs on one preset`). Closed tasks are not checked, and a run pinned by a flag checks no labels at all. `--interactive` honours the label the same way. The run checks that the agents it may use are installed before starting.
+Runs check every open task meant for an agent before starting any agent. If one lacks an agent, set `roles.work` or pass `--agent` or `--preset` to the run. Straight after reading the spec, before any worktree is opened or agent started, the run checks each open task's label, and stops as `failed` on a task naming a preset the loop file does not define (`#N's label preset:missing names preset "missing", which the loop file does not define`) or carrying two labels (`#N carries the labels preset:opus and preset:codex: a task runs on one preset`). Closed tasks are not checked, and a run pinned by a flag checks no labels at all. `--interactive` honours the label the same way. The run checks that the agents it may use are installed before starting.
 
 An unknown `--agent`, an `--effort` off the scale, and a `--preset` the loop file does not define are refused, naming the flag. `--preset` beside `--agent` or `--model` is refused too, since a preset already names its agent and model. The [presets ADR](./adr/0022-presets-and-roles.md) has the reasoning.
 

@@ -291,20 +291,20 @@ func TestLoopRunWithoutARepoRunsInTheForegroundAndStartsNoSession(t *testing.T) 
 	}
 }
 
-func TestLoopRunOnABoxResolvesSettingsFromTheFetchedBaseTheBranchIsCutFrom(t *testing.T) {
+func TestLoopRunOnABoxUsesPersonalWorkWithPushFromTheFetchedBase(t *testing.T) {
 	tmux := &tmuxBox{}
 	w, workspace := sessionLoop(t, readySpec(), tmux)
 	upstream := gitStdout(t, filepath.Join(workspace, "smith", "repo.git"), "remote", "get-url", "origin")
-	writeRepoFile(t, upstream, "repo.yaml", "presets:\n  codex: {agent: codex}\nroles:\n  work: codex\n")
+	writeRepoFile(t, upstream, "repo.yaml", "push: false\npresets:\n  codex: {agent: claude}\nroles:\n  work: codex\n")
 	runGit(t, upstream, "add", ".smith")
 	runGit(t, upstream, "commit", "-m", "repo file")
+	w = withLoopFile(t, w, opusLoopFile)
 	w.mise = &boxMise{installed: []string{"claude"}}
 
-	_, stderr, code := runLoopRun(t, w, "42", "--repo", "smith")
+	stdout, stderr, code := runLoopRun(t, w, "42", "--repo", "smith")
 
-	_, statErr := os.Stat(filepath.Join(workspace, "smith", "worktrees"))
-	if code == 0 || !strings.Contains(stderr, "agent codex is not installed") || len(tmux.calls) != 0 || !errors.Is(statErr, os.ErrNotExist) {
-		t.Errorf("exit %d, stderr %q, tmux %q, worktrees %v; want non-zero naming the agent the fetched base sets, no session and no worktree", code, stderr, tmux.calls, statErr)
+	if code != 0 || !strings.Contains(stdout, "preset: opus (loop file)") || !strings.Contains(stdout, "push:   off (repo file)") || len(started(tmux)) != 1 {
+		t.Errorf("loop run --repo exited %d, stdout %q, stderr %q, sessions %q, want personal opus with push off from the fetched base", code, stdout, stderr, started(tmux))
 	}
 }
 
@@ -312,7 +312,7 @@ func TestLoopRunOnABoxResumingACheckoutPreflightsWhatTheCheckoutHolds(t *testing
 	tests := []struct {
 		name, file, content, want string
 	}{
-		{"its repo file", "repo.yaml", "presets:\n  codex: {agent: codex}\nroles:\n  work: codex\n", "agent codex is not installed"},
+		{"personal work over its repo file", "repo.yaml", "presets: {hard: {agent: claude}}\nroles: {work: hard}\n", "agent codex is not installed"},
 		{"its loop prompt", "prompt.md", "work {{NOPE}}\n", "unknown placeholder {{NOPE}}"},
 	}
 	for _, tc := range tests {
@@ -323,6 +323,7 @@ func TestLoopRunOnABoxResumingACheckoutPreflightsWhatTheCheckoutHolds(t *testing
 			standUp(t, resolve, tmux, "smith", "smith/42-the-loop")
 			stopSession(t, resolve, tmux, "smith-smith-42-the-loop")
 			writeRepoFile(t, filepath.Join(workspace, "smith", "worktrees", "smith-42-the-loop"), tc.file, tc.content)
+			w = withLoopFile(t, w, "presets: {hard: {agent: codex}}\nroles: {work: hard}\n")
 			w.mise = &boxMise{installed: []string{"claude"}}
 			before := len(started(tmux))
 

@@ -111,11 +111,11 @@ func sessionWithWorkLabel(t *testing.T, gh *fakeTracker, tmux *tmuxBox) loopWiri
 	clone := filepath.Join(workspace, "smith", "repo.git")
 	upstream := gitStdout(t, clone, "remote", "get-url", "origin")
 	runGit(t, upstream, "switch", "-c", "smith/42-the-loop")
-	writeRepoFile(t, upstream, "repo.yaml", "labels:\n  agent: go\npresets:\n  deep: {agent: codex}\n")
+	writeRepoFile(t, upstream, "repo.yaml", "labels:\n  agent: go\n")
 	runGit(t, upstream, "add", ".smith")
 	runGit(t, upstream, "commit", "-m", "change agent label")
 	runGit(t, clone, "fetch", "origin", "smith/42-the-loop:refs/heads/smith/42-the-loop")
-	return w
+	return withLoopFile(t, w, "presets:\n  deep: {agent: codex}\n")
 }
 
 func TestLoopRunOnABoxRequiresAnAgentForTheWorkBranchsAgentLabel(t *testing.T) {
@@ -128,7 +128,7 @@ func TestLoopRunOnABoxRequiresAnAgentForTheWorkBranchsAgentLabel(t *testing.T) {
 
 	_, stderr, code := runLoopRun(t, w, "42", "--repo", "smith")
 
-	want := "#43 needs a work agent: set roles.work to a preset in .smith/repo.yaml or pass --agent <name> or --preset <name>"
+	want := "#43 needs a work agent: set roles.work to a preset in ~/.smith/loop.yaml or pass --agent <name> or --preset <name>"
 	if code == 0 || !strings.Contains(stderr, want) || len(tmux.calls) != 0 {
 		t.Errorf("loop run --repo exited %d, stderr %q, tmux %q; want non-zero with %q before session setup", code, stderr, tmux.calls, want)
 	}
@@ -227,21 +227,19 @@ func TestLoopRunOnABoxRefusesATasksPresetLabelsBeforeStartingASession(t *testing
 
 	_, stderr, code := runLoopRun(t, w, "42", "--repo", "smith")
 
-	want := `#43's label preset:missing names preset "missing"`
+	want := `#43's label preset:missing names preset "missing", which the loop file does not define`
 	_, statErr := os.Stat(filepath.Join(workspace, "smith", "worktrees"))
 	if code == 0 || !strings.Contains(stderr, want) || len(tmux.calls) != 0 || !errors.Is(statErr, os.ErrNotExist) {
 		t.Errorf("exit %d, stderr %q, tmux %q, worktrees %v; want non-zero naming %q, no session and no worktree", code, stderr, tmux.calls, statErr, want)
 	}
 }
 
-func TestLoopRunOnABoxChecksTaskPresetsAgainstTheBaseTheBranchIsCutFrom(t *testing.T) {
+func TestLoopRunOnABoxUsesThePersonalPresetForALabelOnANewBranch(t *testing.T) {
 	tmux := &tmuxBox{}
-	gh := &fakeTracker{issues: map[string]string{"42": specJSON(43), "43": presetTask(43, "OPEN", "deep")}}
-	w, workspace := sessionLoop(t, gh, tmux)
-	upstream := gitStdout(t, filepath.Join(workspace, "smith", "repo.git"), "remote", "get-url", "origin")
-	writeRepoFile(t, upstream, "repo.yaml", "presets:\n  deep: {agent: claude, effort: high}\n")
-	runGit(t, upstream, "add", ".smith")
-	runGit(t, upstream, "commit", "-m", "repo file")
+	gh := &fakeTracker{issues: map[string]string{"42": specJSON(43), "43": presetTask(43, "OPEN", "hard")}}
+	w, _ := sessionLoop(t, gh, tmux)
+	w = withLoopFile(t, w, "presets:\n  hard: {agent: codex, effort: high}\n")
+	w.mise = &boxMise{installed: []string{"codex"}}
 
 	_, stderr, code := runLoopRun(t, w, "42", "--repo", "smith")
 
@@ -327,11 +325,8 @@ func TestLoopRunOnABoxChecksTheAgentsItsTasksPresetsUse(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			tmux := &tmuxBox{}
 			gh := &fakeTracker{issues: map[string]string{"42": specJSON(43), "43": presetTask(43, "OPEN", "codex")}}
-			w, workspace := sessionLoop(t, gh, tmux)
-			upstream := gitStdout(t, filepath.Join(workspace, "smith", "repo.git"), "remote", "get-url", "origin")
-			writeRepoFile(t, upstream, "repo.yaml", opusLoopFile)
-			runGit(t, upstream, "add", ".smith")
-			runGit(t, upstream, "commit", "-m", "repo file")
+			w, _ := sessionLoop(t, gh, tmux)
+			w = withLoopFile(t, w, opusLoopFile)
 			w.mise = &boxMise{installed: tc.installed}
 
 			_, stderr, code := runLoopRun(t, w, "42", "--repo", "smith")
@@ -544,5 +539,48 @@ func TestLoopRunDoesNotRefusePiWhenNoFreshReviewAgentWouldRun(t *testing.T) {
 				t.Errorf("stderr %q; want the run not refused for a missing pi review prompt", stderr)
 			}
 		})
+	}
+}
+
+func TestLoopRunOnABoxHandsTheLabelledTaskToItsPersonalAgentInteractively(t *testing.T) {
+	t.Parallel()
+	gh := &fakeTracker{issues: map[string]string{"42": specJSON(43), "43": presetTask(43, "OPEN", "hard")}}
+	launcher := &recordingAgent{fakeAgent: fakeAgent{gh: gh}}
+	w := loopWith(t, gh, launcher, "presets: {hard: {agent: claude, model: opus, effort: low}}\n")
+	w.box = onABox(t)
+	w.lookPath = installedOnly("claude")
+
+	_, stderr, code := runLoopRun(t, w, "42", "--interactive", "--effort", "high")
+
+	cmds := launcher.commands
+	if code != 0 || len(cmds) != 1 || !cmds[0].Attached || cmds[0].Name != "claude" || !containsRun(cmds[0].Args, []string{"--model", "opus", "--effort", "high"}) {
+		t.Errorf("loop run --interactive --effort high exited %d, stderr %q, commands %+v, want attached claude on opus with high effort", code, stderr, cmds)
+	}
+}
+
+func TestLoopRunOnABoxWithNoReviewNeedsOnlyTheWorker(t *testing.T) {
+	tmux := &tmuxBox{}
+	w, _ := sessionLoop(t, readySpec(), tmux)
+	w = withLoopFile(t, w, opusLoopFile+"  review: codex\n")
+	w.mise = &boxMise{installed: []string{"claude"}}
+
+	_, stderr, code := runLoopRun(t, w, "42", "--repo", "smith", "--no-review")
+
+	if code != 0 || len(started(tmux)) != 1 || !slices.Contains(started(tmux)[0], "--no-review=true") {
+		t.Errorf("loop run --repo smith --no-review exited %d, stderr %q, sessions %q, want a session skipping the unavailable reviewer", code, stderr, started(tmux))
+	}
+}
+
+func TestLoopRunOnABoxChecksThePinnedReviewerBeforeStartingASession(t *testing.T) {
+	tmux := &tmuxBox{}
+	gh := &fakeTracker{issues: map[string]string{"42": specJSON(43), "43": presetTask(43, "OPEN", "missing")}}
+	w, _ := sessionLoop(t, gh, tmux)
+	w = withLoopFile(t, w, piPreset+"  audit: {agent: claude}\nroles: {review: audit}\n")
+	w.mise = &boxMise{installed: []string{"pi"}}
+
+	_, stderr, code := runLoopRun(t, w, "42", "--repo", "smith", "--preset", "pirev")
+
+	if code == 0 || !strings.Contains(stderr, "review would run on pi") || len(tmux.calls) != 0 {
+		t.Errorf("loop run --preset pirev exited %d, stderr %q, tmux %q, want refusal of pi with the built-in review prompt before session setup", code, stderr, tmux.calls)
 	}
 }
