@@ -52,7 +52,7 @@ smith machine auth dev claude
 
 Choose an open, unblocked GitHub issue labelled `ready-for-agent`. The command below selects Claude for this run. If you use [shared repo settings](loop.md#the-repo-file), make sure they're pushed to the branch the box will read. Omit `--agent claude` to use the configured work preset.
 
-> **Unattended work and review request maximum permissions.** The agent can use the box's credentials, other repos and passwordless sudo. A task worktree provides no security boundary. Smith runs preparation and stack commands outside the agent. Use a dedicated box with scoped credentials and review [agent permissions](loop.md#agents). For individual approvals, [try a local interactive run](../README.md#try-one-issue-locally).
+> **Interactive work, unattended work and review request maximum permissions.** The agent can use passwordless sudo and reach other repos and provisioned secrets on the box. A task worktree provides no security boundary. Smith runs preparation and stack commands outside the agent. Use a dedicated box with scoped credentials and review [agent permissions](loop.md#agents). On your personal machine, an interactive agent can reach your files and credentials too. For local isolation, run the loop in a dedicated container or VM with scoped credentials.
 
 ```sh
 smith loop run dev 42 --repo project --agent claude

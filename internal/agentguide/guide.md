@@ -58,7 +58,7 @@ smith machine status dev
 
 Choose the agent for the starter preset with `--agent` when you run `smith repo init`. The `work` role uses that preset. Both `--model` and `--effort` are optional.
 
-Unattended work and review request maximum permissions even locally. Claude uses `--permission-mode bypassPermissions`. Mandatory CLI and environment restrictions still apply. Before starting a run, check that the operator trusts the agent with the whole environment, including other repos and credentials. A task worktree offers no isolation. Use `--interactive` in a checkout for supervised work.
+Interactive work, unattended work and review request maximum permissions even locally. Claude uses `--permission-mode bypassPermissions`. Mandatory CLI and environment restrictions still apply. Before starting a run, check that the operator trusts the agent with the whole environment, including other repos and credentials. A task worktree offers no isolation. Use a dedicated environment with scoped credentials for isolation. On a box the agent can use passwordless sudo and reach provisioned secrets. Use `--interactive` in a checkout to pair with the agent.
 
 For example, to use Codex, run the first command below in a checkout of the repo. Commit the repo file and the repo guide, then check what the loop would do before starting it.
 
@@ -81,7 +81,7 @@ smith loop run dev 42 --repo app --agent agy
 
 The run flag selects agy for every task and any enabled review. To choose it for one task, define a preset such as `agy: {agent: agy, effort: medium}` under `presets` and label the task `preset:agy`. Set `roles.work` or `roles.review` to the preset name to choose it for that role. Agy supports the built-in review.
 
-Both modes use `--no-server`. Interactive work uses `--prompt-interactive` with agy's normal approvals. Unattended work and review use `--print --dangerously-skip-permissions`, so agy can write files and run shell commands without asking. The operator controls access and supervises the run under [Google's terms](https://antigravity.google/terms/).
+Both modes use `--no-server --dangerously-skip-permissions`, so agy can write files and run shell commands without asking. Interactive work uses `--prompt-interactive`. Unattended work and review use `--print`. The operator controls access and supervises the run under [Google's terms](https://antigravity.google/terms/).
 
 ### Check on a run
 

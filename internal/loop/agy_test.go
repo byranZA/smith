@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -17,73 +16,14 @@ import (
 	"github.com/byranZA/smith/internal/workbench"
 )
 
-type agyBench struct {
-	trees
-	dir string
-}
-
-func (b agyBench) Open(context.Context, int) (string, error) { return b.dir, nil }
-
-func installAgy(t *testing.T, script string) {
-	t.Helper()
-	bin := t.TempDir()
-	t.Setenv("PATH", bin)
-	if script != "" {
-		if err := os.WriteFile(filepath.Join(bin, "agy"), []byte("#!/bin/sh\n"+script), 0o700); err != nil {
-			t.Fatal(err)
-		}
-	}
-}
-
 func agyLoop(t *testing.T, script string) (loop.Loop, *board) {
 	t.Helper()
-	installAgy(t, script)
+	installAgent(t, "agy", script)
 	b := &board{tasks: []tracker.Task{labelled(43, "codex")}}
 	l := loopWith(t, b, preset.Flags{Agent: "agy"})
-	l.Bench = agyBench{dir: realTempDir(t)}
+	l.Bench = agentBench{dir: realTempDir(t)}
 	l.ToolsDir = toolsDir(t)
 	return l, b
-}
-
-func TestAgyInteractivePassesTheTaskPresetAndKeepsTerminalControl(t *testing.T) {
-	installAgy(t, `
-printf '%s\n' "$PWD" "$#"
-printf '<%s>\n' "$@"
-echo 'Approve?' >&2
-read -r answer || exit 1
-echo "$answer"
-`)
-	b := &board{tasks: []tracker.Task{labelled(43, "agy")}}
-	l := loopWith(t, b, preset.Flags{})
-	dir := realTempDir(t)
-	l.Bench = agyBench{dir: dir}
-	l.Prompt = "Work on #{{TASK_NUMBER}} — {{TASK_TITLE}}\nKeep 'quotes' and $HOME"
-	var stdout, stderr bytes.Buffer
-	l.Launcher = loop.Process{Stdin: strings.NewReader("yes\n"), Stdout: &stdout, Stderr: &stderr}
-
-	outcome, err := l.RunInteractive(t.Context(), 42)
-
-	if err != nil || !outcome.Handed || stderr.String() != "Approve?\n" {
-		t.Fatalf("RunInteractive(42) = %+v, %v, stderr %q, want task handed off with stderr %q", outcome, err, stderr.String(), "Approve?\n")
-	}
-	got := stdout.String()
-	want := dir + "\n7\n<--no-server>\n<--model>\n<example-model>\n<--effort>\n<medium>\n<--prompt-interactive>\n" +
-		"<Work on #43 — task\nKeep 'quotes' and $HOME\n\n## Interactive run\n"
-	if !strings.HasPrefix(got, want) {
-		t.Errorf("RunInteractive(42) stdout = %q, want prefix %q", got, want)
-	}
-	for _, instruction := range []string{
-		"Before you start changing code, say briefly how you plan to do the task and check the plan with them.",
-		"Before you commit and close #43, show them what you did and the result of the checks, and ask whether to go ahead.",
-		"Before you close #43, show them your attempt report as well",
-	} {
-		if !strings.Contains(got, instruction) {
-			t.Errorf("RunInteractive(42) stdout = %q, want instruction %q", got, instruction)
-		}
-	}
-	if !strings.HasSuffix(got, ">\nyes\n") {
-		t.Errorf("RunInteractive(42) stdout = %q, want suffix %q", got, ">\nyes\n")
-	}
 }
 
 func withReview(t *testing.T, l loop.Loop, flags preset.Flags) loop.Loop {
@@ -153,7 +93,7 @@ func agyReview(t *testing.T, script, findings string) (loop.Loop, *board) {
 		t.Fatal(err)
 	}
 	path := os.Getenv("PATH")
-	installAgy(t, script)
+	installAgent(t, "agy", script)
 	t.Setenv("PATH", os.Getenv("PATH")+string(os.PathListSeparator)+path)
 	t.Setenv("FINDINGS_FILE", bench.FindingsFile(42))
 	t.Setenv("FINDINGS", findings)

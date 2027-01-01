@@ -11,10 +11,15 @@ type claude struct{}
 // SupportsBuiltinReview reports whether claude can run smith's built-in review prompt.
 func (claude) SupportsBuiltinReview() bool { return true }
 
+// options requests bypassPermissions with the selected model and effort.
+func (claude) options(opts Options) []string {
+	return append([]string{"--permission-mode", "bypassPermissions"}, opts.flags("--effort")...)
+}
+
 // Unattended runs claude headless with bypassPermissions for work and review.
 // Effort passes through to --effort.
 func (c claude) Unattended(prompt string, opts Options) Command {
-	args := append([]string{"--permission-mode", "bypassPermissions"}, opts.flags("--effort")...)
+	args := c.options(opts)
 	return Command{
 		Name: "claude",
 		Args: append(args, "--print", prompt),
@@ -22,11 +27,11 @@ func (c claude) Unattended(prompt string, opts Options) Command {
 }
 
 // Interactive runs claude's own interface on the operator's terminal with
-// prompt as its first message, leaving approvals to the operator.
+// bypassPermissions and prompt as its first message.
 func (c claude) Interactive(prompt string, opts Options) Command {
 	return Command{
 		Name:     "claude",
-		Args:     append(opts.flags("--effort"), prompt),
+		Args:     append(c.options(opts), prompt),
 		Attached: true,
 	}
 }

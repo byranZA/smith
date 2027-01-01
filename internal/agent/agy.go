@@ -34,9 +34,14 @@ func (agy) ParseStatus(output string, exitCode int) SignIn {
 // SupportsBuiltinReview reports whether agy can run smith's built-in review prompt.
 func (agy) SupportsBuiltinReview() bool { return true }
 
+// options requests auto-approval with an isolated server and the selected model and effort.
+func (agy) options(opts Options) []string {
+	return append([]string{"--no-server", "--dangerously-skip-permissions"}, opts.flags("--effort")...)
+}
+
 // Unattended runs agy with an isolated server and auto-approves all tool calls.
 func (a agy) Unattended(prompt string, opts Options) Command {
-	args := append([]string{"--no-server", "--dangerously-skip-permissions"}, opts.flags("--effort")...)
+	args := a.options(opts)
 	return Command{
 		Name:       "agy",
 		Args:       append(args, "--print", prompt),
@@ -44,9 +49,9 @@ func (a agy) Unattended(prompt string, opts Options) Command {
 	}
 }
 
-// Interactive starts agy on the operator's terminal with its normal approvals.
+// Interactive starts agy on the operator's terminal with auto-approval.
 func (a agy) Interactive(prompt string, opts Options) Command {
-	args := append([]string{"--no-server"}, opts.flags("--effort")...)
+	args := a.options(opts)
 	return Command{
 		Name:     "agy",
 		Args:     append(args, "--prompt-interactive", prompt),

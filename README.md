@@ -22,7 +22,9 @@ smith loop list 42
 
 Look for your issue on the `next:` line. This preview creates no branches and starts no agent. If you see `agent:  unset`, the next command supplies it for this run.
 
-Work with the agent in your terminal. You answer its usual approval prompts. **This run can still update GitHub issues**, including posting a report and closing the task. `--no-push` keeps the work branch local. A worktree separates Git changes but gives the agent access to the rest of your environment. Smith also runs any configured preparation commands outside the agent.
+**Interactive work, unattended work and review request maximum permissions.** Upgrading smith can remove individual command approvals even on your personal machine. The agent can reach your files, credentials and other repos. For isolation, run the whole loop in a dedicated container, VM or machine with scoped credentials.
+
+Work with the agent in your terminal. **This run can still update GitHub issues**, including posting a report and closing the task. `--no-push` keeps the work branch local. A worktree separates Git changes but provides no isolation. Smith also runs any configured preparation commands outside the agent.
 
 ```sh
 smith loop run 42 --interactive --agent claude --no-push
@@ -54,7 +56,7 @@ Smith calls this process the **loop**. It checks GitHub after each attempt. By d
 
 [Set up your first box](docs/first-box.md) to run the loop remotely or [start a development session](docs/sessions.md) for your own work. Once the box named `dev` has the repo `project` and Claude is signed in, run these commands from your laptop.
 
-> **Unattended work and review request maximum permissions.** Current builds launch Claude with `bypassPermissions` in place of `auto`. The agent can reach other repos, secrets and passwordless sudo on the box. Use a dedicated machine with scoped credentials for isolation. [Check agent permissions](docs/loop.md#agents) before you start.
+> **Interactive and unattended agents request maximum permissions.** On a box the agent can use passwordless sudo and reach other repos and provisioned secrets. Use a dedicated machine with scoped credentials for isolation. [Check agent permissions](docs/loop.md#agents) before you start.
 
 ```sh
 smith loop run dev 42 --repo project --agent claude
