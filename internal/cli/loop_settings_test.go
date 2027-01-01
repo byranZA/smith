@@ -241,6 +241,8 @@ func TestLoopRunWithPresetAndEffortFlagsRunsThePresetAtThatEffort(t *testing.T) 
 }
 
 func TestLoopRunRefusesRetiredFlatAgentKeyInTheRepoFile(t *testing.T) {
+	t.Parallel()
+
 	gh := readySpec()
 	idle := &idleAgent{}
 	w, _ := repoWith(t, gh, idle, "push: true\nagent: codex\n")
