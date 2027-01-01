@@ -64,7 +64,7 @@ func TestLoopRunInteractiveRefusesANamedHumanTasksMissingAgentBeforeSettingUpThe
 	task := strings.Replace(presetTask(80, "OPEN", "codex"), "ready-for-agent", "ready-for-human", 1)
 	gh := &fakeTracker{issues: map[string]string{"80": task}}
 	idle := &idleAgent{}
-	w, _ := repoWith(t, gh, idle, opusRepoFile)
+	w := loopWith(t, gh, idle, opusLoopFile)
 	w.lookPath = installedOnly("claude")
 	w, benches := countingBench(w)
 

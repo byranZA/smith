@@ -30,6 +30,8 @@ const (
 	FromBlueprint Origin = "blueprint"
 	// FromTaskLabel is a value a label on the task's issue chose.
 	FromTaskLabel Origin = "task_label"
+	// FromLoopFile is a value the operator’s loop file declared.
+	FromLoopFile Origin = "loop_file"
 	// FromRepoFile is a value the repo file declared.
 	FromRepoFile Origin = "repo_file"
 	// FromPreferences is a value the operator's preferences declared.
@@ -43,6 +45,8 @@ func (o Origin) String() string {
 	switch o {
 	case FromTaskLabel:
 		return "task label"
+	case FromLoopFile:
+		return "loop file"
 	case FromRepoFile:
 		return "repo file"
 	case FromDefault:

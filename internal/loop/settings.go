@@ -5,6 +5,7 @@ import (
 	"strconv"
 
 	"github.com/byranZA/smith/internal/config"
+	"github.com/byranZA/smith/internal/loopfile"
 	"github.com/byranZA/smith/internal/preset"
 	"github.com/byranZA/smith/internal/repofile"
 	"github.com/byranZA/smith/internal/tracker"
@@ -61,15 +62,26 @@ type Settings struct {
 	StackRuns bool
 }
 
-// ResolveSettings resolves the settings from flags over the repo file over the
-// built-in defaults, naming each one's origin, and returns the preset choice
-// that picks each task's preset. It refuses what preset.Choose refuses and
-// triage labels that clash with each other or with the loop's own marks.
-func ResolveSettings(flags Flags, file repofile.File) (Settings, preset.Choice, error) {
-	choice, err := preset.Choose(file, flags.Preset)
+// ResolveSettings resolves a local run's personal presets and shared repo settings.
+func ResolveSettings(flags Flags, file repofile.File, personal loopfile.File) (Settings, preset.Choice, error) {
+	choice, err := preset.Choose(personal, flags.Preset)
 	if err != nil {
 		return Settings{}, preset.Choice{}, fmt.Errorf("choose the preset: %w", err)
 	}
+	return resolveSettings(flags, file, choice)
+}
+
+// ResolveRepoSettings resolves the settings for list and session preflight.
+func ResolveRepoSettings(flags Flags, file repofile.File) (Settings, preset.Choice, error) {
+	choice, err := preset.ChooseRepo(loopfile.File{Presets: file.Presets, Roles: file.Roles}, flags.Preset)
+	if err != nil {
+		return Settings{}, preset.Choice{}, fmt.Errorf("choose the preset: %w", err)
+	}
+	return resolveSettings(flags, file, choice)
+}
+
+// resolveSettings applies flags over shared settings and built-in defaults.
+func resolveSettings(flags Flags, file repofile.File, choice preset.Choice) (Settings, preset.Choice, error) {
 	defaults := tracker.DefaultLabels()
 	maxIterations, capOrigin := resolveCap(flags.MaxIterations, file.Limits.AgentRuns)
 	maxAttempts, attemptsOrigin := resolveAttempts(flags.MaxAttempts, file.Limits.TaskAttempts)

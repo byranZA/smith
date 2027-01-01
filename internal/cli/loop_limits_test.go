@@ -151,7 +151,8 @@ func TestLoopRunRefusesAnInvalidRepoFileAttemptsNamingTheFileAndKey(t *testing.T
 func TestLoopRunGivesTheReviewTheRepoFileAttempts(t *testing.T) {
 	idle := &idleAgent{}
 	gh := &fakeTracker{issues: map[string]string{"42": specJSON(43), "43": taskJSON(43, "CLOSED", "ready-for-agent")}}
-	w, _ := repoWith(t, gh, idle, opusRepoFile+"  review: codex\nlimits:\n  task_attempts: 3\n")
+	w, _ := repoWith(t, gh, idle, "limits:\n  task_attempts: 3\n")
+	w = withLoopFile(t, w, opusLoopFile+"  review: codex\n")
 	findings := filepath.Join(t.TempDir(), "smith", "review-42.json")
 	w.bench = func(_ context.Context, _ string, req workbench.Request) (loop.Bench, workbench.Lag, error) {
 		return reviewingBench{benchAt: benchAt{branch: workbench.Branch(req.Number, req.Title)}, file: findings}, workbench.Lag{}, nil

@@ -234,7 +234,7 @@ func (w loopWiring) checkedOut(ctx context.Context, dir string, flags loop.Flags
 	if err != nil {
 		return loop.Settings{}, preset.Choice{}, fmt.Errorf("resolve loop settings in %s: %w", dir, err)
 	}
-	settings, presets, err := settingsIn(repo, flags)
+	settings, presets, err := settingsIn(repo, flags, nil)
 	if err != nil {
 		return loop.Settings{}, preset.Choice{}, err
 	}
@@ -255,7 +255,7 @@ func (w loopWiring) committed(cmd *cobra.Command, clone, ref string, flags loop.
 	if err != nil {
 		return loop.Settings{}, preset.Choice{}, fmt.Errorf("resolve loop settings: %w", err)
 	}
-	settings, presets, err := loop.ResolveSettings(flags, commit.File)
+	settings, presets, err := loop.ResolveRepoSettings(flags, commit.File)
 	if err != nil {
 		return loop.Settings{}, preset.Choice{}, fmt.Errorf("resolve loop settings: %w", err)
 	}

@@ -17,6 +17,7 @@ import (
 	"github.com/byranZA/smith/internal/config"
 	"github.com/byranZA/smith/internal/connection"
 	"github.com/byranZA/smith/internal/loop"
+	"github.com/byranZA/smith/internal/loopfile"
 	"github.com/byranZA/smith/internal/prepare"
 	"github.com/byranZA/smith/internal/preset"
 	"github.com/byranZA/smith/internal/repofile"
@@ -191,26 +192,45 @@ func (w loopWiring) onBox(cmd *cobra.Command, verb string, args []string) (bool,
 	return err == nil, err
 }
 
-// settings resolves the loop settings for the repo smith is run from, flags
-// over its repo file over the built-in defaults. A repo with no repo file
-// resolves to the defaults.
-func (w loopWiring) settings(ctx context.Context, flags loop.Flags) (loop.Settings, preset.Choice, error) {
+// personal reads the operator's loop file, directing first-time users to smith init.
+func (w loopWiring) personal() (loopfile.File, error) {
+	home, err := w.home()
+	if err != nil {
+		return loopfile.File{}, err
+	}
+	file, err := loopfile.Load(home)
+	if errors.Is(err, os.ErrNotExist) {
+		return loopfile.File{}, fmt.Errorf("%w, run smith init to create it", err)
+	}
+	if err != nil {
+		return loopfile.File{}, fmt.Errorf("resolve loop settings: %w", err)
+	}
+	return file, nil
+}
+
+// settings resolves the settings for the checkout smith runs from, using personal presets for local runs.
+func (w loopWiring) settings(ctx context.Context, flags loop.Flags, personal *loopfile.File) (loop.Settings, preset.Choice, error) {
 	repo, err := w.repo(ctx)
 	if err != nil {
 		return loop.Settings{}, preset.Choice{}, fmt.Errorf("resolve loop settings: %w", err)
 	}
-	return settingsIn(repo, flags)
+	return settingsIn(repo, flags, personal)
 }
 
 // settingsIn resolves the loop settings for repo as its checkout holds them,
-// flags over its repo file over the built-in defaults, with the preset choice
-// that picks each task's preset.
-func settingsIn(repo repofile.Repo, flags loop.Flags) (loop.Settings, preset.Choice, error) {
+// using the personal loop file when supplied and the repo file for shared settings.
+func settingsIn(repo repofile.Repo, flags loop.Flags, personal *loopfile.File) (loop.Settings, preset.Choice, error) {
 	file, err := repofile.Load(repo)
 	if err != nil {
 		return loop.Settings{}, preset.Choice{}, fmt.Errorf("resolve loop settings: %w", err)
 	}
-	settings, choice, err := loop.ResolveSettings(flags, file)
+	var settings loop.Settings
+	var choice preset.Choice
+	if personal == nil {
+		settings, choice, err = loop.ResolveRepoSettings(flags, file)
+	} else {
+		settings, choice, err = loop.ResolveSettings(flags, file, *personal)
+	}
 	if err != nil {
 		return loop.Settings{}, preset.Choice{}, fmt.Errorf("resolve loop settings: %w", err)
 	}
@@ -434,8 +454,10 @@ repos. On a box it can use passwordless sudo and reach other repos and
 provisioned secrets. A worktree offers no isolation. Use a dedicated environment
 with scoped credentials for isolation.
 
-Choose an agent with --agent or a repo preset with --preset. Otherwise each
-task uses its preset:<name> label, then roles.work in .smith/repo.yaml.
+Local runs require ~/.smith/loop.yaml. Run smith init to create it.
+Choose an agent with --agent or a preset with --preset. Otherwise each task
+uses its preset:<name> label, then roles.work. Set roles.review to enable
+review of a completed unattended execution.
 --agent and --preset pin work and any configured review to one preset.
 --model alone pins every task to roles.work and sets the model for both roles.
 Review keeps its agent. --effort alone keeps task labels in effect.
@@ -496,7 +518,7 @@ started again.`, "With nobody at the terminal, --interactive refuses at once, na
 				return reportInvalid(cmd, err)
 			}
 			l := loop.Loop{Recorder: recorder, Progress: cmd.ErrOrStderr(), Limits: limits, Launcher: w.launcher, Preparer: w.preparer, Hostname: w.hostname, Box: invocation(cmd, "loop run", nil).Box}
-			execution, err := w.prepare(cmd, ref, &l, flags, branch, base, interactive)
+			execution, err := w.prepare(cmd, ref, &l, flags, branch, base, interactive, onBox)
 			if err != nil {
 				return abort(cmd, l, ref, execution, interactive, err)
 			}
@@ -513,7 +535,7 @@ started again.`, "With nobody at the terminal, --interactive refuses at once, na
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&flags.Preset.Preset, "preset", "", "the repo file's preset to hand every task to, over the work preset")
+	cmd.Flags().StringVar(&flags.Preset.Preset, "preset", "", "the preset to hand every task to, over the work preset")
 	cmd.Flags().StringVar(&flags.Preset.Agent, "agent", "", "the agent to hand each task to, in a one-off preset that takes its model from --model alone")
 	cmd.Flags().StringVar(&flags.Preset.Model, "model", "", "sets the model for work and review. With --agent, both use that agent. Without --agent, pins tasks to roles.work and keeps the review agent")
 	cmd.Flags().StringVar(&flags.Preset.Effort, "effort", "", "how hard the agent thinks (low, medium, high), over the preset's")
@@ -538,8 +560,16 @@ started again.`, "With nobody at the terminal, --interactive refuses at once, na
 // refusal, which may already be reported on cmd, l holds as much as was set
 // up and the execution is what was admitted, if anything, so the run can be
 // aborted. Interactive, it checks only the agent of the task it will hand out.
-func (w loopWiring) prepare(cmd *cobra.Command, ref tracker.Ref, l *loop.Loop, flags loop.Flags, branch, base string, interactive bool) (tracker.Execution, error) {
-	settings, presets, err := w.settings(cmd.Context(), flags)
+func (w loopWiring) prepare(cmd *cobra.Command, ref tracker.Ref, l *loop.Loop, flags loop.Flags, branch, base string, interactive, onBox bool) (tracker.Execution, error) {
+	var personal *loopfile.File
+	if !onBox {
+		file, err := w.personal()
+		if err != nil {
+			return tracker.Execution{}, err
+		}
+		personal = &file
+	}
+	settings, presets, err := w.settings(cmd.Context(), flags, personal)
 	if err != nil {
 		return tracker.Execution{}, err
 	}
@@ -821,7 +851,7 @@ preset it reports the agent as unset.
 			if cmd.Flags().Changed("max-attempts") {
 				flags.MaxAttempts = &limits.MaxAttempts
 			}
-			settings, _, err := w.settings(cmd.Context(), flags)
+			settings, _, err := w.settings(cmd.Context(), flags, nil)
 			if err != nil {
 				return reportInvalid(cmd, err)
 			}

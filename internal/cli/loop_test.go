@@ -13,7 +13,6 @@ import (
 	"testing"
 
 	"github.com/byranZA/smith/internal/agent"
-	"github.com/byranZA/smith/internal/config"
 	"github.com/byranZA/smith/internal/loop"
 	"github.com/byranZA/smith/internal/workbench"
 )
@@ -45,6 +44,10 @@ func (f *fakeTracker) Run(_ context.Context, name string, args []string, _ io.Re
 		return f.labelList(stdout, stderr)
 	}
 	if name == "gh" && len(args) > 1 && args[0] == "issue" && args[1] == "comment" {
+		_, err := io.WriteString(stdout, "https://github.com/byranZA/smith/issues/42#issuecomment-1")
+		return err
+	}
+	if name == "gh" && len(args) > 1 && (args[0] == "api" && args[1] == "-X" || args[0] == "issue" && args[1] == "edit") {
 		return nil
 	}
 	if name == "gh" && len(args) > 1 && args[0] == "issue" && args[1] == "list" {
@@ -106,8 +109,7 @@ func inRepo(t *testing.T, w loopWiring) loopWiring {
 		w.workdir = func() (string, error) { return root, nil }
 	}
 	if w.home == nil {
-		home := t.TempDir()
-		w.home = func() (config.Home, error) { return config.NewHome(home), nil }
+		w = withLoopFile(t, w, "")
 	}
 	if w.pusher == nil {
 		w.pusher = (&fakeOrigin{}).at
@@ -578,6 +580,13 @@ func TestLoopRunFailsNamingTheCauseBeforeAnyAgentRuns(t *testing.T) {
 	}
 }
 
+// loopWith gives the operator a loop file and a checkout with no repo file.
+func loopWith(t *testing.T, gh *fakeTracker, launcher loop.Launcher, content string) loopWiring {
+	t.Helper()
+	w, _ := repoWith(t, gh, launcher, "")
+	return withLoopFile(t, w, content)
+}
+
 // repoWith returns wiring for a git repo whose repo file holds content, and the file's path.
 func repoWith(t *testing.T, gh *fakeTracker, launcher loop.Launcher, content string) (loopWiring, string) {
 	t.Helper()
@@ -786,7 +795,7 @@ func TestRepoInitAndTheLoopLeaveAnEjectedPromptByteForByteUnchanged(t *testing.T
 	if _, stderr, code := runRepoInit(t, rootOf(t, w), rootOf(t, w), t.TempDir(), "--agent", "claude"); code != 0 {
 		t.Fatalf("repo init exit %d, stderr %q", code, stderr)
 	}
-	if _, stderr, code := runLoopRun(t, w, "42"); code != 0 {
+	if _, stderr, code := runLoopRun(t, w, "42", "--agent", "claude"); code != 0 {
 		t.Fatalf("loop run exit %d, stderr %q", code, stderr)
 	}
 
