@@ -6,12 +6,15 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/byranZA/smith/internal/config"
 	"github.com/byranZA/smith/internal/connection"
+	"github.com/byranZA/smith/internal/hint"
 	"github.com/byranZA/smith/internal/marker"
 	"github.com/byranZA/smith/internal/provider"
 	"github.com/byranZA/smith/internal/relay"
@@ -327,6 +330,90 @@ func TestSetupStagesTheResolvedConfigurationBesideTheBlueprint(t *testing.T) {
 `
 	if got, ok := ssh.stagedAt(staging.ResolutionPath); !ok || got != want {
 		t.Errorf("staged resolution =\n%s\nwant\n%s", got, want)
+	}
+}
+
+func TestSetupRefusesAnInvalidLoopFileBeforeSync(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	writeBlueprint(t, dir, "acme", "access: public\n")
+	if err := os.WriteFile(filepath.Join(dir, "loop.yaml"), []byte("roles: {work: missing}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ssh := &setupSSH{}
+	_, stderr, code := runSetup(t, dir, ssh, "--blueprint", "acme", "root@203.0.113.10")
+	if _, sent := ssh.stagedAt("/etc/smith/loop.yaml"); code != 2 || sent || !strings.Contains(stderr, "loop.yaml") || !strings.Contains(stderr, "missing") {
+		t.Errorf("machine setup exited %d, stderr %q, sent %t, want refusal before sync", code, stderr, sent)
+	}
+}
+
+func TestSetupRefreshesTheSettingsUsedByDirectRuns(t *testing.T) {
+	t.Parallel()
+	dir, root := t.TempDir(), t.TempDir()
+	writeBlueprint(t, dir, "acme", "access: public\n")
+	for _, tt := range []struct {
+		agent, model, cap string
+	}{
+		{"claude", "opus", "2"},
+		{"codex", "example", "5"},
+	} {
+		personal := "presets: {main: {agent: " + tt.agent + ", model: " + tt.model + "}, audit: {agent: claude}}\nroles: {work: main, review: audit}\nlimits: {agent_runs: " + tt.cap + ", task_attempts: 1}\n"
+		if err := os.WriteFile(filepath.Join(dir, "loop.yaml"), []byte(personal), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		ssh := &setupSSH{}
+		if _, stderr, code := runSetup(t, dir, ssh, "--blueprint", "acme", "root@203.0.113.10"); code != 0 {
+			t.Fatalf("machine setup exited %d, stderr %q, want success", code, stderr)
+		}
+		for i, cmd := range ssh.commands {
+			if !strings.Contains(cmd, "stage-config") {
+				continue
+			}
+			bundle, err := staging.Decode(strings.NewReader(ssh.inputs[i]))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := staging.Apply(root, bundle, func(*os.File, string) error { return nil }, io.Discard); err != nil {
+				t.Fatal(err)
+			}
+		}
+		gh := readySpec()
+		launcher := &recordingAgent{fakeAgent: fakeAgent{gh: gh}}
+		w := loopWith(t, gh, launcher, "roles: {work: missing}\n")
+		w.root = root
+		w.box = func(inv hint.Invocation) (boxConfig, error) { return stagedBoxConfigIn(root, inv) }
+		stdout, stderr, code := runLoopRun(t, w, "42", "--interactive")
+		if code != 0 || !strings.Contains(stdout, "model:  "+tt.model+" (loop file)") || !strings.Contains(stdout, "cap:    "+tt.cap+" agent runs (loop file)") || len(launcher.commands) != 1 {
+			t.Errorf("direct loop run after setup exited %d, stdout %q, stderr %q, want %s and cap %s", code, stdout, stderr, tt.model, tt.cap)
+		}
+	}
+}
+
+func TestSetupWithoutABlueprintStillSyncsTheLoopFile(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "loop.yaml"), []byte(opusLoopFile), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ssh := &setupSSH{}
+	_, stderr, code := runSetup(t, dir, ssh, "root@203.0.113.10")
+	if got, ok := ssh.stagedAt("/etc/smith/loop.yaml"); code != 0 || !ok || got != opusLoopFile {
+		t.Errorf("machine setup exited %d, stderr %q, staged %q, want %q", code, stderr, got, opusLoopFile)
+	}
+}
+
+func TestSetupSyncsTheLoopFileVerbatim(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	writeBlueprint(t, dir, "acme", "access: public\n")
+	const personal = "# settings\n" + opusLoopFile
+	if err := os.WriteFile(filepath.Join(dir, "loop.yaml"), []byte(personal), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ssh := &setupSSH{}
+	_, stderr, code := runSetup(t, dir, ssh, "--blueprint", "acme", "root@203.0.113.10")
+	if got, ok := ssh.stagedAt("/etc/smith/loop.yaml"); code != 0 || !ok || got != personal {
+		t.Errorf("machine setup exited %d, stderr %q, staged %q, want %q", code, stderr, got, personal)
 	}
 }
 

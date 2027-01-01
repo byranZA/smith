@@ -279,7 +279,7 @@ A **preset** is a named agent, model and effort, chosen whole, so a model never 
 
 A **role** is a job smith hands an agent. smith defines the roles, and `roles:` says which preset each one runs on. `work` works every task, unattended or with `--interactive`. `review` reviews the whole work branch once, after the last task closes, and is off unless the file sets it (see [the review](#the-review)). Each task that needs an agent must resolve one from a run flag, its label or `roles.work`.
 
-Smith requires `~/.smith/loop.yaml` on the execution host even with `--agent`. Run `smith init` to create a commented starter, or `smith init --agent claude` to set up Claude for work. With a blank starter, `smith loop run 42 --agent codex` runs Codex for that execution. Your choices apply across repositories.
+Every run requires a loop file even with `--agent`. On your machine, Smith reads `~/.smith/loop.yaml`. When you run directly over SSH, Smith reads the last synced copy at `/etc/smith/loop.yaml`. Run `smith machine setup` from your machine to sync it. Run `smith init` to create a commented starter, or `smith init --agent claude` to set up Claude for work. With a blank starter, `smith loop run 42 --agent codex` runs Codex for that execution. Your choices apply across repositories.
 
 This loop file uses Claude for work and Codex for review. Each task and the review get one attempt, with five agent runs in all.
 

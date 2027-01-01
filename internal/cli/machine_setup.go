@@ -176,6 +176,16 @@ cannot connect to exits 3, and a run that stops after some phases exits 1.
 			if err != nil {
 				return err
 			}
+			personal, err := staging.OperatorLoop(home)
+			if err != nil {
+				return refuseSetup(stderr, err)
+			}
+			if staged == nil && personal.Path != "" {
+				staged = &stagedConfig{path: personal.Path}
+			}
+			if staged != nil {
+				staged.tree.Loop = personal
+			}
 
 			publicSSH, err := publicSSHTarget(ctx, runner, accessMode)
 			if err != nil {
@@ -308,11 +318,7 @@ func resolutionToStage(r config.Resolved) staging.Resolution {
 	}
 }
 
-// stagedConfig is the operator's blueprint resolved and ready to go onto the
-// box: the tree the staging stage converges — document, placement bytes and
-// resolved env — and the document it was read from,
-// named when a write fails so the operator knows which blueprint the box choked
-// on.
+// stagedConfig holds the tree to stage and the source path to name on failure.
 type stagedConfig struct {
 	tree staging.Tree
 	path string
@@ -341,8 +347,7 @@ type stagedConfig struct {
 // one run per typo, and the refusal exits as a gate rejection -- the code the
 // setup family answers a refusal that mutated nothing with.
 //
-// A run naming no blueprint resolves nothing and stages nothing: the box keeps
-// whatever it already holds, and the flag-only path survives.
+// A run naming no blueprint returns nil so setup can sync the loop file alone.
 func resolveStagedConfig(doc *config.Document, resolution staging.Resolution, stderr io.Writer) (*stagedConfig, error) {
 	if doc == nil {
 		return nil, nil
@@ -400,7 +405,7 @@ func refuseSetup(stderr io.Writer, err error) error {
 // operator is owed is the pipeline's own partial report — and the box has
 // already said what went wrong on their terminal.
 func convergeWorkspace(ctx context.Context, exec connection.Exec, target, box, version string, staged *stagedConfig, stdout, stderr io.Writer) error {
-	if staged == nil {
+	if staged == nil || staged.tree.Document.Path == "" {
 		if _, err := fmt.Fprintln(stdout, "no blueprint was staged, so the workspace had nothing to converge: no repos, tools, env or placements"); err != nil {
 			return fmt.Errorf("write workspace report: %w", err)
 		}

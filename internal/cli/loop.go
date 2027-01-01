@@ -178,8 +178,7 @@ func (w loopWiring) repo(ctx context.Context) (repofile.Repo, error) {
 	return repo, nil
 }
 
-// onBox reports whether smith is run on a box, where a repo's stack is always
-// on: the box resolver finds a staged tree, as placements do.
+// onBox reports whether smith is running on a box, where a repo's stack is always on.
 func (w loopWiring) onBox(cmd *cobra.Command, verb string, args []string) (bool, error) {
 	if w.box == nil {
 		return false, nil
@@ -187,13 +186,24 @@ func (w loopWiring) onBox(cmd *cobra.Command, verb string, args []string) (bool,
 	_, err := w.box(invocation(cmd, verb, args))
 	var absent *staging.AbsentError
 	if errors.As(err, &absent) {
-		return false, nil
+		provisioned, err := staging.Provisioned(w.root)
+		if err != nil {
+			return false, fmt.Errorf("identify box: %w", err)
+		}
+		return provisioned, nil
 	}
 	return err == nil, err
 }
 
-// personal reads the operator's loop file, directing first-time users to smith init.
-func (w loopWiring) personal() (loopfile.File, error) {
+// personal reads the synced loop file on a box or the operator's file locally.
+func (w loopWiring) personal(onBox bool) (loopfile.File, error) {
+	if onBox {
+		file, _, err := staging.LoadLoop(w.root)
+		if err != nil {
+			return loopfile.File{}, fmt.Errorf("resolve loop settings: %w", err)
+		}
+		return file, nil
+	}
 	home, err := w.home()
 	if err != nil {
 		return loopfile.File{}, err
@@ -465,7 +475,9 @@ repos. On a box it can use passwordless sudo and reach other repos and
 provisioned secrets. A worktree offers no isolation. Use a dedicated environment
 with scoped credentials for isolation.
 
-Runs require ~/.smith/loop.yaml on the execution host. Run smith init to create it.
+Run smith init to create ~/.smith/loop.yaml on your machine.
+On a box, direct runs use /etc/smith/loop.yaml. Run smith machine setup from
+your machine to sync it.
 Choose an agent with --agent or a preset with --preset. Otherwise each task
 uses its preset:<name> label, then roles.work. Set roles.review to enable
 review of a completed unattended execution.
@@ -524,12 +536,21 @@ started again.`, "With nobody at the terminal, --interactive refuses at once, na
 				return reportInvalid(cmd, err)
 			}
 			flags.Stack = flags.Stack || onBox
-			recorder, err := w.recorder(cmd.Context(), inSession)
+			recorder, snapshot, err := w.recorder(cmd.Context(), inSession)
 			if err != nil {
 				return reportInvalid(cmd, err)
 			}
 			l := loop.Loop{Recorder: recorder, Progress: cmd.ErrOrStderr(), Limits: limits, Launcher: w.launcher, Preparer: w.preparer, Hostname: w.hostname, Box: invocation(cmd, "loop run", nil).Box}
-			execution, err := w.prepare(cmd, ref, &l, flags, branch, base, interactive)
+			var personal loopfile.File
+			if snapshot != nil {
+				personal, err = loopfile.Parse(snapshot)
+			} else {
+				personal, err = w.personal(onBox)
+			}
+			if err != nil {
+				return abort(cmd, l, ref, tracker.Execution{}, interactive, err)
+			}
+			execution, err := w.prepare(cmd, ref, &l, flags, branch, base, interactive, personal)
 			if err != nil {
 				return abort(cmd, l, ref, execution, interactive, err)
 			}
@@ -571,11 +592,7 @@ started again.`, "With nobody at the terminal, --interactive refuses at once, na
 // refusal, which may already be reported on cmd, l holds as much as was set
 // up and the execution is what was admitted, if anything, so the run can be
 // aborted. Interactive, it checks only the agent of the task it will hand out.
-func (w loopWiring) prepare(cmd *cobra.Command, ref tracker.Ref, l *loop.Loop, flags loop.Flags, branch, base string, interactive bool) (tracker.Execution, error) {
-	personal, err := w.personal()
-	if err != nil {
-		return tracker.Execution{}, err
-	}
+func (w loopWiring) prepare(cmd *cobra.Command, ref tracker.Ref, l *loop.Loop, flags loop.Flags, branch, base string, interactive bool, personal loopfile.File) (tracker.Execution, error) {
 	file, err := w.repoFile(cmd.Context())
 	if err != nil {
 		return tracker.Execution{}, err
@@ -856,7 +873,7 @@ is missing, it reports that and still lists the tasks.
 			if err != nil {
 				return reportInvalid(cmd, err)
 			}
-			personal, err := w.personal()
+			personal, err := w.personal(onBox)
 			var notice string
 			if errors.Is(err, os.ErrNotExist) {
 				notice = fmt.Sprintf("loop file: missing (%v)\n", err)

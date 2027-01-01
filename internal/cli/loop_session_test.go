@@ -96,6 +96,53 @@ func started(tmux *tmuxBox) [][]string {
 	return calls
 }
 
+func TestDirectSessionKeepsAnEmptyStarterAcrossASync(t *testing.T) {
+	gh := readySpec()
+	w, workspace := sessionLoop(t, gh, &tmuxBox{})
+	w = withLoopFile(t, w, "")
+	if _, stderr, code := runLoopRun(t, w, "42", "--repo", "smith", "--agent", "codex"); code != 0 {
+		t.Fatalf("loop run --repo exited %d, stderr %q, want success", code, stderr)
+	}
+	w = withLoopFile(t, w, opusLoopFile+"limits: {agent_runs: 5}\n")
+	dir := filepath.Join(workspace, "smith", "worktrees", "smith-42-the-loop")
+	w.workdir = func() (string, error) { return dir, nil }
+	w.lookPath = onPath
+	w.launcher = &fakeAgent{gh: gh}
+	stdout, stderr, code := runLoopRun(t, w, "42", "--branch=smith/42-the-loop", "--in-session", "--agent", "codex")
+	if code != 0 || !strings.Contains(stdout, "cap:    none (built-in default)") {
+		t.Errorf("session root exited %d, stdout %q, stderr %q, want the starter's uncapped run", code, stdout, stderr)
+	}
+}
+
+func TestDirectSessionKeepsItsPreflightSettingsAcrossASync(t *testing.T) {
+	tmux := &tmuxBox{}
+	gh := readySpec()
+	w, workspace := sessionLoop(t, gh, tmux)
+	w = withLoopFile(t, w, opusLoopFile)
+	if _, stderr, code := runLoopRun(t, w, "42", "--repo", "smith"); code != 0 {
+		t.Fatalf("loop run --repo exited %d, stderr %q, want success", code, stderr)
+	}
+	w = withLoopFile(t, w, "presets: {main: {agent: codex}}\nroles: {work: main}\n")
+	dir := filepath.Join(workspace, "smith", "worktrees", "smith-42-the-loop")
+	w.workdir = func() (string, error) { return dir, nil }
+	w.lookPath = onPath
+	w.launcher = &fakeAgent{gh: gh}
+	stdout, stderr, code := runLoopRun(t, w, "42", "--branch=smith/42-the-loop", "--in-session")
+	if code != 0 || !strings.Contains(stdout, "preset: opus (loop file)") {
+		t.Errorf("session root exited %d, stdout %q, stderr %q, want preflight preset opus", code, stdout, stderr)
+	}
+}
+
+func TestDirectSessionPreflightsTheSyncedLoopFile(t *testing.T) {
+	tmux := &tmuxBox{}
+	w, _ := sessionLoop(t, readySpec(), tmux)
+	w = withLoopFile(t, w, opusLoopFile+"  review: codex\nlimits: {agent_runs: 5}\n")
+	stdout, stderr, code := runLoopRun(t, w, "42", "--repo", "smith")
+	if code != 0 || !strings.Contains(stdout, "preset: opus (loop file)") || !strings.Contains(stdout, "review: codex (loop file)") || !strings.Contains(stdout, "cap:    5 agent runs (loop file)") || len(started(tmux)) != 1 {
+		t.Errorf("loop run --repo exited %d, stdout %q, stderr %q, sessions %q, want synced opus and cap 5", code, stdout, stderr, started(tmux))
+	}
+}
+
 func TestLoopRunOnABoxStartsASessionWhoseRootProcessIsTheLoop(t *testing.T) {
 	tmux := &tmuxBox{}
 	w, workspace := sessionLoop(t, readySpec(), tmux)

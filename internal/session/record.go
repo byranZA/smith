@@ -42,6 +42,8 @@ type entry struct {
 	Driver string `json:"driver"`
 	// Outcome is how the loop's run ended, empty until the loop stops.
 	Outcome string `json:"outcome,omitempty"`
+	// LoopFile holds the preflight snapshot until the loop concludes.
+	LoopFile []byte `json:"loop_file"`
 }
 
 // Record is the session record of one worktree, open for the loop running
@@ -61,6 +63,12 @@ func OpenRecord(ctx context.Context, git Runner, dir string) (Record, error) {
 	return Record{path: path}, nil
 }
 
+// LoopFile reads the settings saved for the session's root process.
+func (r Record) LoopFile() ([]byte, error) {
+	e, err := readEntry(r.path)
+	return e.LoopFile, err
+}
+
 // Conclude records outcome as how the loop-driven session's run ended,
 // keeping the record's driver as the loop.
 func (r Record) Conclude(outcome string) error {
@@ -78,12 +86,12 @@ func driverOf(command []string) Driver {
 
 // writeRecord records the driver of the session starting in the worktree at
 // dir, overwriting whatever an earlier session there left.
-func writeRecord(ctx context.Context, git Runner, dir string, d Driver) error {
+func writeRecord(ctx context.Context, git Runner, dir string, d Driver, loopFile []byte) error {
 	path, err := recordPath(ctx, git, dir)
 	if err != nil {
 		return err
 	}
-	return writeEntry(path, entry{Driver: d.String()})
+	return writeEntry(path, entry{Driver: d.String(), LoopFile: loopFile})
 }
 
 // writeEntry replaces the session record at path with e atomically, so a
@@ -150,21 +158,30 @@ func readRecord(ctx context.Context, git Runner, dir string) (Driver, string, er
 	if err != nil {
 		return Human, "", err
 	}
-	data, err := os.ReadFile(path)
+	e, err := readEntry(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return Human, "", nil
 	}
 	if err != nil {
-		return Human, "", fmt.Errorf("read the session record for %s: %w", dir, err)
-	}
-	var e entry
-	if err := json.Unmarshal(data, &e); err != nil {
-		return Human, "", fmt.Errorf("malformed session record %s: %w", path, err)
+		return Human, "", err
 	}
 	if e.Driver == Loop.String() {
 		return Loop, e.Outcome, nil
 	}
 	return Human, "", nil
+}
+
+// readEntry reads the session record at path.
+func readEntry(path string) (entry, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return entry{}, fmt.Errorf("read the session record %s: %w", path, err)
+	}
+	var e entry
+	if err := json.Unmarshal(data, &e); err != nil {
+		return entry{}, fmt.Errorf("malformed session record %s: %w", path, err)
+	}
+	return e, nil
 }
 
 // recordPath returns where the session record of the worktree at dir lives:

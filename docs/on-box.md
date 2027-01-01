@@ -60,7 +60,7 @@ bootstrap phase has completed. Each reports itself by name:
 | --- | --- |
 | `access` | enrolls the box on the tailnet and closes public SSH (tailscale mode only) |
 | `install` | converges the box's smith binary |
-| `config` | stages the blueprint and its placement bytes onto the box — applied by on-box smith |
+| `config` | stages the blueprint, its placement bytes and the operator’s loop file when available |
 | `workspace` | converges repos, packages and toolchain — relayed to on-box smith |
 
 A stage is not a bootstrap *phase*: phases are the base layer, run by
@@ -96,8 +96,7 @@ be refused by the very skew it exists to detect.)
 
 ## Config staging
 
-The `config` stage is how a blueprint reaches the box. It runs only when
-`machine setup` is given `--blueprint`.
+The `config` stage runs when you supply `--blueprint` or have a `~/.smith/loop.yaml` on your machine. Smith validates the loop file before changing the box.
 
 **References resolve on your machine, before anything changes.** Every `file:`
 placement and every `env` reference is read on your machine first, before the
@@ -106,6 +105,7 @@ first phase that changes the box. If any fails, setup is refused with
 
 **What lands on the box**, all under `/etc/smith/`:
 
+- `loop.yaml` holds the last synced [loop settings](./provisioning.md#loop-settings) for direct runs.
 - `blueprint.yaml` — the blueprint, verbatim.
 - `placements/` — the bytes of every placement.
 - `env.json` — the resolved value of every `env` variable.

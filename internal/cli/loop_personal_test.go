@@ -15,6 +15,38 @@ import (
 	"github.com/byranZA/smith/internal/workbench"
 )
 
+func TestDirectRunOnABoxWithoutABlueprintRequiresSyncedSettings(t *testing.T) {
+	t.Parallel()
+	gh := readySpec()
+	launcher := &recordingAgent{fakeAgent: fakeAgent{gh: gh}}
+	w, _ := repoWith(t, gh, launcher, "")
+	w.box, w.root = offABox, t.TempDir()
+	w = withLoopFile(t, w, opusLoopFile)
+	if err := os.WriteFile(filepath.Join(w.root, "bootstrap.json"), []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(w.root, "loop.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	_, stderr, code := runLoopRun(t, w, "42")
+	if code == 0 || !strings.Contains(stderr, "smith machine setup") || len(launcher.commands) != 0 {
+		t.Errorf("direct loop run exited %d, stderr %q, launches %d, want sync guidance on a bare box", code, stderr, len(launcher.commands))
+	}
+}
+
+func TestDirectBoxRunRequiresSyncedSettingsEvenWithAnAgentFlag(t *testing.T) {
+	t.Parallel()
+	gh := readySpec()
+	launcher := &recordingAgent{fakeAgent: fakeAgent{gh: gh}}
+	w := loopWith(t, gh, launcher, opusLoopFile)
+	w.box, w.root = onABox(t), t.TempDir()
+
+	_, stderr, code := runLoopRun(t, w, "42", "--agent", "codex")
+	if code == 0 || !strings.Contains(stderr, "loop.yaml") || !strings.Contains(stderr, "smith machine setup") || !strings.Contains(stderr, "operator's machine") || len(launcher.commands) != 0 {
+		t.Errorf("direct loop run exited %d, stderr %q, launches %d, want sync guidance before launch", code, stderr, len(launcher.commands))
+	}
+}
+
 func TestLoopRunRequiresALoopFileEvenWithAnAgentFlag(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
@@ -32,12 +64,20 @@ func TestLoopRunRequiresALoopFileEvenWithAnAgentFlag(t *testing.T) {
 	}
 }
 
-// withLoopFile gives a run its own config home.
+// withLoopFile supplies the loop file on the machine running the loop.
 func withLoopFile(t *testing.T, w loopWiring, content string) loopWiring {
 	t.Helper()
 	home := config.NewHome(t.TempDir())
 	if err := os.WriteFile(loopfile.Path(home), []byte(content), 0o600); err != nil {
 		t.Fatal(err)
+	}
+	if w.box != nil {
+		if w.root == "" {
+			w.root = t.TempDir()
+		}
+		if err := os.WriteFile(filepath.Join(w.root, "loop.yaml"), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	w.home = func() (config.Home, error) { return home, nil }
 	return w

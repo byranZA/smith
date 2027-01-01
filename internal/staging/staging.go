@@ -136,9 +136,11 @@ type Placement struct {
 	File File
 }
 
-// Tree is the staged config a blueprint declares: what /etc/smith/ is to hold
+// Tree is the staged config for a box: what /etc/smith/ is to hold
 // once `machine setup` has converged it.
 type Tree struct {
+	// Loop is the optional operator loop file. An empty path leaves the saved copy alone.
+	Loop File
 	// Dirs are the directories the tree occupies, outermost first.
 	Dirs []Dir
 	// Document is the operator's blueprint, staged verbatim.

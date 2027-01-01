@@ -97,6 +97,13 @@ func ChownByName(f *os.File, owner string) error {
 // Apply writes the bundle under root, leaving a file whose digest already matches untouched, and prints one report line per file to report. It stops at the first failure naming the path, and prunes only after every write succeeded.
 func Apply(root string, b Bundle, own Owner, report io.Writer) (Result, error) {
 	var result Result
+	for _, f := range b.Files {
+		if f.Path == LoopPath {
+			if _, err := parseLoop(f.Path, f.Bytes); err != nil {
+				return result, err
+			}
+		}
+	}
 	if err := os.MkdirAll(root, 0o700); err != nil {
 		return result, fmt.Errorf("make %s: %w", root, err)
 	}
@@ -118,6 +125,9 @@ func Apply(root string, b Bundle, own Owner, report io.Writer) (Result, error) {
 		if err := note(&result, report, Entry{Path: f.Path, Change: change}); err != nil {
 			return result, err
 		}
+	}
+	if len(b.Files) == 1 && b.Files[0].Path == LoopPath {
+		return result, nil
 	}
 	pruned, err := prune(box, b, report)
 	result.Entries = append(result.Entries, pruned...)

@@ -545,8 +545,9 @@ func TestLoopRunOnABoxHandsTheLabelledTaskToItsPersonalAgentInteractively(t *tes
 	t.Parallel()
 	gh := &fakeTracker{issues: map[string]string{"42": specJSON(43), "43": presetTask(43, "OPEN", "hard")}}
 	launcher := &recordingAgent{fakeAgent: fakeAgent{gh: gh}}
-	w := loopWith(t, gh, launcher, "presets: {hard: {agent: claude, model: opus, effort: low}}\n")
+	w, _ := repoWith(t, gh, launcher, "")
 	w.box = onABox(t)
+	w = withLoopFile(t, w, "presets: {hard: {agent: claude, model: opus, effort: low}}\n")
 	w.lookPath = installedOnly("claude")
 
 	_, stderr, code := runLoopRun(t, w, "42", "--interactive", "--effort", "high")

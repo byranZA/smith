@@ -128,6 +128,29 @@ func npmrcTree(t *testing.T) Tree {
 	}})
 }
 
+func TestApplyLoopFileAloneOnABareBox(t *testing.T) {
+	t.Parallel()
+	d := newDisk(t)
+	tree := Tree{Loop: File{Path: "/etc/smith/loop.yaml", Bytes: []byte("# starter\n"), Mode: "0600", Owner: "smith:smith"}}
+	d.mustApply(tree)
+	if got := d.read("/etc/smith/loop.yaml"); got != "# starter\n" {
+		t.Errorf("Apply loop file alone saved %q, want the starter", got)
+	}
+}
+
+func TestApplyRefusesAnInvalidLoopFileBeforeReplacingTheSavedCopy(t *testing.T) {
+	t.Parallel()
+	d := newDisk(t)
+	const old = "presets: {main: {agent: codex}}\nroles: {work: main}\n"
+	d.seed("/etc/smith/loop.yaml", old)
+	tree := resolvedTree(t, blueprint.Blueprint{})
+	tree.Loop = File{Path: "/etc/smith/loop.yaml", Bytes: []byte("roles: {work: missing}\n"), Mode: "0600", Owner: "smith:smith"}
+	_, _, err := d.apply(tree)
+	if err == nil || !strings.Contains(err.Error(), "missing") || d.read("/etc/smith/loop.yaml") != old {
+		t.Errorf("Apply invalid loop file returned %v, saved %q, want a refusal and %q", err, d.read("/etc/smith/loop.yaml"), old)
+	}
+}
+
 func TestApplyStagesTheDocumentByteForByteRootOwnedAt0644(t *testing.T) {
 	d := newDisk(t)
 	const document = "# acme\naccess: tailscale\n"

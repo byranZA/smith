@@ -69,10 +69,11 @@ func (w loopWiring) startSession(cmd *cobra.Command, ref tracker.Ref, run sessio
 		return reportInvalid(cmd, err)
 	}
 	req := session.StartRequest{Repo: run.repo, Branch: run.branch, Base: run.base}
-	personal, err := w.personal()
+	personal, snapshot, err := staging.LoadLoop(w.root)
 	if err != nil {
 		return reportInvalid(cmd, err)
 	}
+	req.LoopFile = snapshot
 	run.flags.Stack = true
 	plan, err := w.effective(cmd, env, clone, req, run.flags, personal)
 	if err != nil {
@@ -163,22 +164,24 @@ func rootCommand(cmd *cobra.Command, issue, branch string) []string {
 	return append(argv, "--branch="+branch, "--"+inSessionFlag)
 }
 
-// recorder returns where a loop run records how it ended: the session record
-// of the worktree smith runs in when the run is a loop-driven session's root
-// process, and nowhere otherwise.
-func (w loopWiring) recorder(ctx context.Context, inSession bool) (loop.Recorder, error) {
+// recorder returns the session's outcome recorder and preflight snapshot for a root process.
+func (w loopWiring) recorder(ctx context.Context, inSession bool) (loop.Recorder, []byte, error) {
 	if !inSession {
-		return nil, nil
+		return nil, nil, nil
 	}
 	dir, err := w.workdir()
 	if err != nil {
-		return nil, fmt.Errorf("find the session's worktree: %w", err)
+		return nil, nil, fmt.Errorf("find the session's worktree: %w", err)
 	}
 	record, err := session.OpenRecord(ctx, w.git, dir)
 	if err != nil {
-		return nil, fmt.Errorf("open the session record: %w", err)
+		return nil, nil, fmt.Errorf("open the session record: %w", err)
 	}
-	return sessionRecorder{record: record}, nil
+	snapshot, err := record.LoopFile()
+	if err != nil {
+		return nil, nil, fmt.Errorf("read session settings: %w", err)
+	}
+	return sessionRecorder{record: record}, snapshot, nil
 }
 
 // sessionRecorder records how a loop-driven session's run ended in its

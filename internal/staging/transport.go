@@ -22,12 +22,17 @@ type Bundle struct {
 }
 
 // BundleOf is the tree as the box applies it: its directories, then the
-// document, the env, the resolution and each placement, in that order.
+// document, the env, the resolution, each placement and the optional loop file.
 func BundleOf(tree Tree) Bundle {
 	files := make([]File, 0, 3+len(tree.Placements))
-	files = append(files, tree.Document, tree.Env.File, tree.Resolution.File)
+	if tree.Document.Path != "" {
+		files = append(files, tree.Document, tree.Env.File, tree.Resolution.File)
+	}
 	for _, p := range tree.Placements {
 		files = append(files, p.File)
+	}
+	if tree.Loop.Path != "" {
+		files = append(files, tree.Loop)
 	}
 	return Bundle{Dirs: tree.Dirs, Files: files}
 }

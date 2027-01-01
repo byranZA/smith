@@ -170,6 +170,8 @@ type StartRequest struct {
 	// loop. Left empty, the session runs a login shell for a human to attach
 	// to.
 	Command []string
+	// LoopFile is the validated snapshot the loop preflight used.
+	LoopFile []byte
 }
 
 // Start ensures a session is running and returns it. It is not a create verb:
@@ -235,7 +237,7 @@ func Start(ctx context.Context, env Env, req StartRequest) (Session, error) {
 			return Session{}, err
 		}
 	}
-	if err := writeRecord(ctx, env.Git, dir, stood.Driver); err != nil {
+	if err := writeRecord(ctx, env.Git, dir, stood.Driver, req.LoopFile); err != nil {
 		return Session{}, err
 	}
 	if err := launch(ctx, env, stand, dir, req.Command); err != nil {
