@@ -1,5 +1,7 @@
 # The repo file — a per-repo layer for the loop, agent adapters as code, and GitHub by name
 
+> [ADR-0034](./0034-the-operator-owns-the-loop-configuration.md) moves presets, role assignments and run limits from the repo file to the operator’s loop file.
+
 > Amends [ADR-0006](./0006-the-blueprint-config-surface.md).
 
 ## Context

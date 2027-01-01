@@ -1,5 +1,7 @@
 # The loop files the review's findings, and the agent only reports them
 
+> [ADR-0034](./0034-the-operator-owns-the-loop-configuration.md) moves presets, role assignments and run limits from the repo file to the operator’s loop file.
+
 > Amends [ADR-0015](./0015-the-loop-marks-tasks-as-a-signal-not-a-claim.md): `smith:reviewed` is a loop-owned mark like the others. Amends [ADR-0022](./0022-presets-and-roles.md): `review` is a second role, a task's `preset:` label never chooses it, and a pinning run flag pins it with the rest of the run.
 
 ## Context

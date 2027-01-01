@@ -1,5 +1,7 @@
 # An unattended run has no cap unless one is set
 
+> [ADR-0034](./0034-the-operator-owns-the-loop-configuration.md) moves presets, role assignments and run limits from the repo file to the operator’s loop file.
+
 > Reverses the default of [#248](https://github.com/byranZA/smith/issues/248), where `--max-iterations` defaulted to 10, and gives the limits the repo file home [ADR-0012](./0012-the-repo-file.md) left for them.
 
 ## Context
