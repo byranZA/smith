@@ -6,27 +6,35 @@
 # file.
 
 # The agent settings this repo runs on, each a named preset: the coding agent
-# (claude, codex or pi), the model it runs, passed to it verbatim, and how hard
+# (agy, claude, codex or pi), the model it runs, passed to it verbatim, and how hard
 # it thinks (low, medium or high). A preset that leaves out its model or effort
 # leaves it to the agent's own default. Name presets as you like, in lowercase
 # letters, digits and hyphens, and define as many as you need.
 presets:
+  agy:
+    agent: agy
+    model: gemini-4-neon-medium
+    effort: medium
   claude:
     agent: claude
     model: sonnet
     effort: medium
-  codex:
+  codex-work:
     agent: codex
     model: gpt-6.2-sol
+    effort: medium
+  codex-review:
+    agent: codex
+    model: gpt-6.3-astra
     effort: medium
 
 # The preset each role runs on. work works each task, attached or not. Unset,
 # it runs claude with the agent's own model and effort.
 roles:
-  work: claude
+  work: codex-work
   # review runs once on the work branch when an unattended run closes the last
   # task, and files what it finds as tasks. Unset, nothing is reviewed.
-  review: codex
+  review: agy
 
 # Whether the loop pushes the work branch to origin, under its own name, after
 # each task it lands. Unset, it pushes; `smith loop run --no-push` turns it off
