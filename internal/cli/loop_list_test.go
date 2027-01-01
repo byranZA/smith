@@ -139,3 +139,26 @@ func TestLoopListRefusesLimitsBelowTheirMinimum(t *testing.T) {
 		})
 	}
 }
+
+func TestLoopListShowsPersonalLimitsEvenWhenTheRepoFileHasLimits(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, file, want string
+	}{
+		{"limits omitted", "", "cap:    none (built-in default)\nattempts: 2 (built-in default)\n"},
+		{"limits set", "limits: {agent_runs: 5, task_attempts: 1}\n", "cap:    5 agent runs (loop file)\nattempts: 1 (loop file)\n"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			idle := &idleAgent{}
+			w, _ := repoWith(t, threeTaskSpec(), idle, "limits: {agent_runs: 2, task_attempts: 4}\n")
+			w = withLoopFile(t, w, tt.file)
+
+			stdout, stderr, code := runLoopListIn(t, w, "42")
+
+			if code != 0 || idle.runs != 0 || !strings.Contains(stdout, tt.want) {
+				t.Errorf("loop list exited %d, stdout %q, stderr %q, launches %d, want %q without launching an agent", code, stdout, stderr, idle.runs, tt.want)
+			}
+		})
+	}
+}

@@ -422,8 +422,7 @@ func TestLoopRunSendsPiTheEjectedReviewPrompt(t *testing.T) {
 	gh := &fakeTracker{issues: map[string]string{"42": specJSON(43), "43": taskJSON(43, "CLOSED", "ready-for-agent")}}
 	launcher := &recordingAgent{fakeAgent: fakeAgent{gh: gh}}
 	file := strings.Replace(opusLoopFile, "presets:\n", piPreset, 1) + "  review: pirev\n"
-	w, _ := repoWith(t, gh, launcher, "limits:\n  task_attempts: 1\n")
-	w = withLoopFile(t, w, file)
+	w := loopWith(t, gh, launcher, file+"limits:\n  task_attempts: 1\n")
 	findings := filepath.Join(t.TempDir(), "review-42.json")
 	w.bench = func(_ context.Context, _ string, req workbench.Request) (loop.Bench, workbench.Lag, error) {
 		return reviewingBench{benchAt: benchAt{branch: workbench.Branch(req.Number, req.Title)}, file: findings}, workbench.Lag{}, nil

@@ -134,7 +134,7 @@ func TestResolveSettingsTakesEachLabelFromTheRepoFileOverItsDefault(t *testing.T
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, _, err := loop.ResolveRepoSettings(loop.Flags{}, repofile.File{Labels: tt.labels})
+			got, _, err := loop.ResolveRepoSettings(loop.Flags{}, repofile.File{Labels: tt.labels}, loopfile.Limits{})
 			if err != nil {
 				t.Fatalf("ResolveSettings(labels %+v) error = %v", tt.labels, err)
 			}
@@ -150,7 +150,7 @@ func TestResolveSettingsRefusesALabelSharingADefaultsName(t *testing.T) {
 	t.Parallel()
 	file := repofile.File{Labels: repofile.Labels{Human: "ready-for-agent"}}
 
-	_, _, err := loop.ResolveRepoSettings(loop.Flags{}, file)
+	_, _, err := loop.ResolveRepoSettings(loop.Flags{}, file, loopfile.Limits{})
 
 	want := `labels.human (repo file) is "ready-for-agent", the name labels.agent (built-in default) has: each label needs a name of its own`
 	if err == nil || err.Error() != want {
@@ -175,7 +175,7 @@ func TestResolveSettingsRefusesALabelNamedForOneOfSmithsOwnMarks(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			_, _, err := loop.ResolveRepoSettings(loop.Flags{}, repofile.File{Labels: tt.labels})
+			_, _, err := loop.ResolveRepoSettings(loop.Flags{}, repofile.File{Labels: tt.labels}, loopfile.Limits{})
 
 			if err == nil || err.Error() != tt.want {
 				t.Errorf("ResolveSettings(labels %+v) error = %v, want %q", tt.labels, err, tt.want)
@@ -184,7 +184,7 @@ func TestResolveSettingsRefusesALabelNamedForOneOfSmithsOwnMarks(t *testing.T) {
 	}
 }
 
-func TestResolveSettingsTakesTheCapFromTheFlagOverTheRepoFile(t *testing.T) {
+func TestResolveSettingsTakesTheCapFromTheFlagOverTheLoopFile(t *testing.T) {
 	t.Parallel()
 	two, five, zero := 2, 5, 0
 	tests := []struct {
@@ -194,17 +194,17 @@ func TestResolveSettingsTakesTheCapFromTheFlagOverTheRepoFile(t *testing.T) {
 		wantCap config.Value
 		wantMax int
 	}{
-		{"the repo file alone", nil, 2, config.Value{Value: "2 agent runs", Origin: config.FromRepoFile}, 2},
-		{"the flag over the repo file", &five, 2, config.Value{Value: "5 agent runs", Origin: "--max-iterations"}, 5},
-		{"zero lifts the repo file cap", &zero, 2, config.Value{Value: "none", Origin: "--max-iterations"}, 0},
-		{"the flag with no repo file cap", &two, 0, config.Value{Value: "2 agent runs", Origin: "--max-iterations"}, 2},
+		{"the loop file alone", nil, 2, config.Value{Value: "2 agent runs", Origin: config.FromLoopFile}, 2},
+		{"the flag over the loop file", &five, 2, config.Value{Value: "5 agent runs", Origin: "--max-iterations"}, 5},
+		{"zero lifts the loop file cap", &zero, 2, config.Value{Value: "none", Origin: "--max-iterations"}, 0},
+		{"the flag with no loop file cap", &two, 0, config.Value{Value: "2 agent runs", Origin: "--max-iterations"}, 2},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			file := repofile.File{Limits: repofile.Limits{AgentRuns: tt.file}}
+			file := loopfile.File{Limits: loopfile.Limits{AgentRuns: tt.file}}
 
-			got, _, err := loop.ResolveRepoSettings(loop.Flags{MaxIterations: tt.flag}, file)
+			got, _, err := loop.ResolveSettings(loop.Flags{MaxIterations: tt.flag}, repofile.File{}, file)
 
 			if err != nil || got.Cap != tt.wantCap || got.MaxIterations != tt.wantMax {
 				t.Errorf("ResolveSettings() cap = %+v, max %d, %v; want %+v, %d", got.Cap, got.MaxIterations, err, tt.wantCap, tt.wantMax)
@@ -213,7 +213,7 @@ func TestResolveSettingsTakesTheCapFromTheFlagOverTheRepoFile(t *testing.T) {
 	}
 }
 
-func TestResolveSettingsTakesTheAttemptsFromTheFlagOverTheRepoFile(t *testing.T) {
+func TestResolveSettingsTakesTheAttemptsFromTheFlagOverTheLoopFile(t *testing.T) {
 	t.Parallel()
 	one, three := 1, 3
 	tests := []struct {
@@ -223,17 +223,17 @@ func TestResolveSettingsTakesTheAttemptsFromTheFlagOverTheRepoFile(t *testing.T)
 		want  config.Value
 		wantN int
 	}{
-		{"the repo file alone", nil, 3, config.Value{Value: "3", Origin: config.FromRepoFile}, 3},
-		{"the flag over the repo file", &one, 3, config.Value{Value: "1", Origin: "--max-attempts"}, 1},
-		{"the flag with no repo file value", &three, 0, config.Value{Value: "3", Origin: "--max-attempts"}, 3},
+		{"the loop file alone", nil, 3, config.Value{Value: "3", Origin: config.FromLoopFile}, 3},
+		{"the flag over the loop file", &one, 3, config.Value{Value: "1", Origin: "--max-attempts"}, 1},
+		{"the flag with no loop file value", &three, 0, config.Value{Value: "3", Origin: "--max-attempts"}, 3},
 		{"neither", nil, 0, config.Value{Value: "2", Origin: config.FromDefault}, 2},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			file := repofile.File{Limits: repofile.Limits{TaskAttempts: tt.file}}
+			file := loopfile.File{Limits: loopfile.Limits{TaskAttempts: tt.file}}
 
-			got, _, err := loop.ResolveRepoSettings(loop.Flags{MaxAttempts: tt.flag}, file)
+			got, _, err := loop.ResolveSettings(loop.Flags{MaxAttempts: tt.flag}, repofile.File{}, file)
 
 			if err != nil || got.Attempts != tt.want || got.MaxAttempts != tt.wantN {
 				t.Errorf("ResolveSettings() attempts = %+v, max %d, %v; want %+v, %d", got.Attempts, got.MaxAttempts, err, tt.want, tt.wantN)

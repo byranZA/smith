@@ -208,7 +208,6 @@ func TestStarterExamplesLoadForTheSelectedAgent(t *testing.T) {
 			want := repofile.File{
 				Presets: map[string]repofile.Preset{tt.preset: {Agent: tt.preset, Effort: "high"}},
 				Roles:   tt.roles,
-				Limits:  repofile.Limits{AgentRuns: 20, TaskAttempts: 2},
 				Push:    &off, Prepare: "uv sync",
 				Labels: repofile.Labels{Agent: "ready-for-agent", Human: "ready-for-human", Spec: "spec"},
 				Stack:  repofile.Stack{Up: "docker compose up -d --wait", Down: "docker compose down"},
@@ -320,7 +319,7 @@ func TestScaffoldStarterShowsACommentedStackBlockBesidePrepare(t *testing.T) {
 	}
 }
 
-func TestScaffoldStarterShowsACommentedAgentRunsCap(t *testing.T) {
+func TestScaffoldStarterDirectsOperatorsToTheLoopFileForLimits(t *testing.T) {
 	t.Parallel()
 	repo := locate(t, t.TempDir())
 	scaffold(t, repo, repofile.Preset{Agent: "claude"})
@@ -329,22 +328,8 @@ func TestScaffoldStarterShowsACommentedAgentRunsCap(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "# limits:\n#   agent_runs: 20\n"; !strings.Contains(string(data), want) {
-		t.Errorf("starter lacks %q:\n%s", want, data)
-	}
-}
-
-func TestScaffoldStarterShowsACommentedTaskAttempts(t *testing.T) {
-	t.Parallel()
-	repo := locate(t, t.TempDir())
-	scaffold(t, repo, repofile.Preset{Agent: "claude"})
-
-	data, err := os.ReadFile(repo.Path())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := "#   task_attempts: 2\n"; !strings.Contains(string(data), want) {
-		t.Errorf("starter lacks %q:\n%s", want, data)
+	if !strings.Contains(string(data), "limits in ~/.smith/loop.yaml") || strings.Contains(string(data), "limits:") {
+		t.Errorf("starter = %q, want guidance to set limits in ~/.smith/loop.yaml without a repo limits block", data)
 	}
 }
 

@@ -525,7 +525,7 @@ started again.`, "With nobody at the terminal, --interactive refuses at once, na
 	cmd.Flags().StringVar(&flags.Preset.Effort, "effort", "", "how hard the agent thinks (low, medium, high), over the preset's")
 	cmd.Flags().BoolVar(&flags.NoReview, "no-review", false, "skip the review of a complete execution for this run, leaving it unmarked so a later run reviews it")
 	cmd.Flags().IntVar(&limits.MaxIterations, "max-iterations", limits.MaxIterations, "most agent runs the loop makes in all (default: no cap; 0 is no cap)")
-	cmd.Flags().IntVar(&limits.MaxAttempts, "max-attempts", limits.MaxAttempts, "most agent runs one task gets before it is skipped")
+	cmd.Flags().IntVar(&limits.MaxAttempts, "max-attempts", limits.MaxAttempts, "most agent runs each task or review gets (default: 2)")
 	cmd.Flags().BoolVar(&interactive, "interactive", false, "run the next task alone, with the agent attached to this terminal")
 	cmd.Flags().StringVar(&branch, "branch", "", "the work branch, used exactly as named (default: the spec's or task's smith/<n>-<slug> branch)")
 	cmd.Flags().StringVar(&base, "base", "", "the branch on origin a new work branch is cut from (default: origin's default branch)")
@@ -782,7 +782,7 @@ func checkLimits(limits loop.Limits) error {
 
 // newLoopListCmd builds `smith loop list <issue>`, which names the next
 // available task of a spec, or of a single task, and sorts what remains, after
-// the loop settings the repo file resolves to, running no agent and changing
+// the loop settings in force, running no agent and changing
 // nothing in the tracker. Exit 0 once the issue is read, whatever it holds; an
 // issue that cannot be read is reported naming why.
 func newLoopListCmd(w loopWiring) *cobra.Command {
@@ -828,7 +828,11 @@ preset it reports the agent as unset.
 			if err != nil {
 				return reportInvalid(cmd, err)
 			}
-			settings, _, err := loop.ResolveRepoSettings(flags, file)
+			personal, err := w.personal()
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
+				return reportInvalid(cmd, err)
+			}
+			settings, _, err := loop.ResolveRepoSettings(flags, file, personal.Limits)
 			if err != nil {
 				return reportInvalid(cmd, fmt.Errorf("resolve loop settings: %w", err))
 			}
@@ -862,7 +866,7 @@ preset it reports the agent as unset.
 	cmd.Flags().StringVar(&branch, "branch", "", "the work branch a run would use, named exactly (default: the spec's or task's smith/<n>-<slug> branch)")
 	cmd.Flags().StringVar(&base, "base", "", "the branch on origin a run would cut a new work branch from (default: origin's default branch)")
 	cmd.Flags().IntVar(&limits.MaxIterations, "max-iterations", limits.MaxIterations, "show the settings of a run capped at this many agent runs in all (0 is no cap)")
-	cmd.Flags().IntVar(&limits.MaxAttempts, "max-attempts", limits.MaxAttempts, "show the settings of a run giving each task this many agent runs")
+	cmd.Flags().IntVar(&limits.MaxAttempts, "max-attempts", limits.MaxAttempts, "show the settings of a run giving each task or review this many agent runs")
 	cmd.Flags().BoolVar(&stackFlag, "stack", false, "off a box, show the settings of a run that brings the repo file's stack up, as a box always does")
 	asJSON = addJSONFlag(cmd)
 	return cmd

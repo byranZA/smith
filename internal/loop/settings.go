@@ -11,7 +11,7 @@ import (
 	"github.com/byranZA/smith/internal/tracker"
 )
 
-// Flags are the loop settings a run's flags set, over the repo file. A field
+// Flags are the loop settings a run's flags set over the loop and repo files. A field
 // left empty or nil is unset.
 type Flags struct {
 	// Preset are the flags that choose the preset the run works on.
@@ -62,29 +62,29 @@ type Settings struct {
 	StackRuns bool
 }
 
-// ResolveSettings resolves a run's personal presets and shared repo settings.
+// ResolveSettings resolves a run's personal presets and limits alongside shared repo settings.
 func ResolveSettings(flags Flags, file repofile.File, personal loopfile.File) (Settings, preset.Choice, error) {
 	choice, err := preset.Choose(personal, flags.Preset)
 	if err != nil {
 		return Settings{}, preset.Choice{}, fmt.Errorf("choose the preset: %w", err)
 	}
-	return resolveSettings(flags, file, choice)
+	return resolveSettings(flags, file, choice, personal.Limits)
 }
 
-// ResolveRepoSettings resolves the settings for list.
-func ResolveRepoSettings(flags Flags, file repofile.File) (Settings, preset.Choice, error) {
+// ResolveRepoSettings resolves the settings for list with the operator’s limits.
+func ResolveRepoSettings(flags Flags, file repofile.File, limits loopfile.Limits) (Settings, preset.Choice, error) {
 	choice, err := preset.ChooseRepo(loopfile.File{Presets: file.Presets, Roles: file.Roles}, flags.Preset)
 	if err != nil {
 		return Settings{}, preset.Choice{}, fmt.Errorf("choose the preset: %w", err)
 	}
-	return resolveSettings(flags, file, choice)
+	return resolveSettings(flags, file, choice, limits)
 }
 
-// resolveSettings applies flags over shared settings and built-in defaults.
-func resolveSettings(flags Flags, file repofile.File, choice preset.Choice) (Settings, preset.Choice, error) {
+// resolveSettings applies flags over personal and shared settings and built-in defaults.
+func resolveSettings(flags Flags, file repofile.File, choice preset.Choice, limits loopfile.Limits) (Settings, preset.Choice, error) {
 	defaults := tracker.DefaultLabels()
-	maxIterations, capOrigin := resolveCap(flags.MaxIterations, file.Limits.AgentRuns)
-	maxAttempts, attemptsOrigin := resolveAttempts(flags.MaxAttempts, file.Limits.TaskAttempts)
+	maxIterations, capOrigin := resolveCap(flags.MaxIterations, limits.AgentRuns)
+	maxAttempts, attemptsOrigin := resolveAttempts(flags.MaxAttempts, limits.TaskAttempts)
 	s := Settings{
 		Preset:        choice.Work(),
 		Push:          resolveSwitch(flags.Push, file.Push, true),
@@ -207,14 +207,14 @@ const (
 )
 
 // resolveCap resolves the cap on agent runs: the flag, zero of it meaning
-// none, then the repo file's, then no cap from smith's default. It returns the
+// none, then the loop file's, then no cap from smith's default. It returns the
 // number of runs, zero for none, and where it came from.
 func resolveCap(flag *int, file int) (int, config.Origin) {
 	switch {
 	case flag != nil:
 		return *flag, originMaxIterations
 	case file > 0:
-		return file, config.FromRepoFile
+		return file, config.FromLoopFile
 	default:
 		return DefaultLimits().MaxIterations, config.FromDefault
 	}
@@ -229,14 +229,14 @@ func capReport(n int, origin config.Origin) config.Value {
 	return config.Value{Value: strconv.Itoa(n) + " agent runs", Origin: origin}
 }
 
-// resolveAttempts resolves the attempts at each task: the flag, then the repo
+// resolveAttempts resolves the attempts at each task: the flag, then the loop
 // file's, then smith's default. It returns the number and where it came from.
 func resolveAttempts(flag *int, file int) (int, config.Origin) {
 	switch {
 	case flag != nil:
 		return *flag, originMaxAttempts
 	case file > 0:
-		return file, config.FromRepoFile
+		return file, config.FromLoopFile
 	default:
 		return DefaultLimits().MaxAttempts, config.FromDefault
 	}
