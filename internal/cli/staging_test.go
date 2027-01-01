@@ -90,7 +90,7 @@ func documentOrFatal(t *testing.T, dir, name string) *config.Document {
 // will not resolve.
 func stagedOrFatal(t *testing.T, dir, name string) *stagedConfig {
 	t.Helper()
-	staged, err := resolveStagedConfig(documentOrFatal(t, dir, name), staging.Resolution{}, io.Discard)
+	staged, err := resolveStagedConfig(config.NewHome(dir), documentOrFatal(t, dir, name), staging.Resolution{}, io.Discard)
 	if err != nil {
 		t.Fatalf("resolveStagedConfig(%q) err = %v, want it to resolve", name, err)
 	}
@@ -217,8 +217,9 @@ func TestStageConfigNamesTheBlueprintTheBoxChokedOn(t *testing.T) {
 	if err == nil {
 		t.Fatal("stageConfig() err = nil, want a box that rejected a write reported")
 	}
-	if !strings.Contains(err.Error(), staged.path) {
-		t.Errorf("stageConfig() err = %v, want it to name the blueprint the box choked on, %s", err, staged.path)
+	want := "stage blueprint " + filepath.Join(dir, "blueprints", "acme.yaml") + ":"
+	if !strings.Contains(err.Error(), want) {
+		t.Errorf("stageConfig() err = %v, want %q", err, want)
 	}
 }
 
@@ -245,7 +246,7 @@ func TestResolveStagedConfigRefusesAnUnresolvableSourceAsAGateRejection(t *testi
 	writeBlueprint(t, dir, "acme", "placements:\n  - from: file:"+dir+"/missing\n    to: /home/smith/.npmrc\n")
 	var errOut bytes.Buffer
 
-	staged, err := resolveStagedConfig(documentOrFatal(t, dir, "acme"), staging.Resolution{}, &errOut)
+	staged, err := resolveStagedConfig(config.NewHome(dir), documentOrFatal(t, dir, "acme"), staging.Resolution{}, &errOut)
 	if err == nil {
 		t.Fatal("resolveStagedConfig() err = nil, want the unresolvable source refused")
 	}
@@ -386,6 +387,21 @@ func TestSetupRefreshesTheSettingsUsedByDirectRuns(t *testing.T) {
 		if code != 0 || !strings.Contains(stdout, "model:  "+tt.model+" (loop file)") || !strings.Contains(stdout, "cap:    "+tt.cap+" agent runs (loop file)") || len(launcher.commands) != 1 {
 			t.Errorf("direct loop run after setup exited %d, stdout %q, stderr %q, want %s and cap %s", code, stdout, stderr, tt.model, tt.cap)
 		}
+	}
+}
+
+func TestSetupNamesTheOperatorsLoopFileWhenStagingItAloneFails(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "loop.yaml")
+	if err := os.WriteFile(path, []byte(opusLoopFile), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ssh := &setupSSH{stageErr: errors.New("permission denied")}
+	_, stderr, code := runSetup(t, dir, ssh, "root@203.0.113.10")
+	want := "stage loop file " + path + ":"
+	if code != 1 || !strings.Contains(stderr, want) {
+		t.Errorf("machine setup exited %d, stderr %q, want exit 1 and %q", code, stderr, want)
 	}
 }
 

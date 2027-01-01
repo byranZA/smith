@@ -49,6 +49,7 @@ type setupSSH struct {
 	// phaseErr is what the box answers the mutating phases with, standing in
 	// for a run that failed partway through the base layer.
 	phaseErr error
+	stageErr error
 	// agentStatus is what the box's agent-status answers, empty for a box with no agent that signs in.
 	agentStatus string
 	// loginErr is what the box's agent-login ends with, standing in for a dropped connection mid-offer.
@@ -132,6 +133,8 @@ func (s *setupSSH) Run(_ context.Context, name string, args []string, stdin io.R
 		return err
 	}
 	switch {
+	case strings.Contains(remoteCmd, "stage-config"):
+		return s.stageErr
 	case isSubcommand(remoteCmd, "setup"):
 		s.hardened = true
 		return s.phaseErr

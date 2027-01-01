@@ -42,17 +42,13 @@ func stageConfig(ctx context.Context, conn relay.InputConn, target, box, version
 	if staged == nil {
 		return nil
 	}
-	subject := "blueprint " + staged.path
-	if staged.tree.Document.Path == "" {
-		subject = "loop file " + staged.path
-	}
 	stream, err := staging.Encode(staged.tree)
 	if err != nil {
-		return fmt.Errorf("stage %s: %w", subject, err)
+		return fmt.Errorf("stage %s: %w", staged.subject, err)
 	}
 	verb := relay.Verb{Target: target, Box: box, Version: version, Args: []string{"machine", "stage-config"}, Root: true}
 	if err := relay.SendWithInput(ctx, conn, verb, bytes.NewReader(stream), stdout, stderr); err != nil {
-		return fmt.Errorf("stage %s: %w", subject, err)
+		return fmt.Errorf("stage %s: %w", staged.subject, err)
 	}
 	return nil
 }

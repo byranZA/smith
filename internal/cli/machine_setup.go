@@ -14,6 +14,7 @@ import (
 	"github.com/byranZA/smith/internal/config"
 	"github.com/byranZA/smith/internal/connection"
 	"github.com/byranZA/smith/internal/inventory"
+	"github.com/byranZA/smith/internal/loopfile"
 	"github.com/byranZA/smith/internal/provider"
 	"github.com/byranZA/smith/internal/relay"
 	"github.com/byranZA/smith/internal/secret"
@@ -172,19 +173,9 @@ cannot connect to exits 3, and a run that stops after some phases exits 1.
 			// reference that will not resolve refuses the run with the box
 			// untouched, rather than landing a base layer the operator then has
 			// to discover is missing its credentials.
-			staged, err := resolveStagedConfig(cfg.doc, cfg.resolution, stderr)
+			staged, err := resolveStagedConfig(home, cfg.doc, cfg.resolution, stderr)
 			if err != nil {
 				return err
-			}
-			personal, err := staging.OperatorLoop(home)
-			if err != nil {
-				return refuseSetup(stderr, err)
-			}
-			if staged == nil && personal.Path != "" {
-				staged = &stagedConfig{path: personal.Path}
-			}
-			if staged != nil {
-				staged.tree.Loop = personal
 			}
 
 			publicSSH, err := publicSSHTarget(ctx, runner, accessMode)
@@ -318,45 +309,42 @@ func resolutionToStage(r config.Resolved) staging.Resolution {
 	}
 }
 
-// stagedConfig holds the tree to stage and the source path to name on failure.
+// stagedConfig holds the tree to stage and the operator's source to name on failure.
 type stagedConfig struct {
-	tree staging.Tree
-	path string
+	tree    staging.Tree
+	subject string
 }
 
-// resolveStagedConfig resolves every reference the blueprint setup read
-// declares on the operator's machine: each placement's source, and the value
-// of every variable its env exports, at the box scope and inside each repo. The
-// resolved configuration rides along, to be staged beside the document.
-// It takes no connection and reaches no box, so a refusal here cannot have
-// created or modified a byte of /etc/smith.
-//
-// Both grammars resolve here and neither resolves on the box. env:GH_TOKEN
-// names a variable in the operator's shell and file:/home/op/.secrets a path on
-// their disk, so what travels is the value and the staged document keeps the
-// reference as dead provenance. It runs before the workspace stage is relayed,
-// because that stage exports these values through the mise config it generates
-// and reads them by name rather than resolving one.
-//
-// It runs before the first mutating phase because staging is
-// resolve-all-then-write: a reference naming a path or a variable this
-// machine does not have is a blueprint the operator has to fix, and finding
-// that out after the base layer landed would leave a provisioned box configured
-// for a session that cannot run. Every unresolvable reference is enumerated in
-// one refusal, so a blueprint full of typos is fixed in one pass rather than
-// one run per typo, and the refusal exits as a gate rejection -- the code the
-// setup family answers a refusal that mutated nothing with.
-//
-// A run naming no blueprint returns nil so setup can sync the loop file alone.
-func resolveStagedConfig(doc *config.Document, resolution staging.Resolution, stderr io.Writer) (*stagedConfig, error) {
-	if doc == nil {
-		return nil, nil
+// hasBlueprint reports whether setup has a blueprint to converge the workspace from.
+func (s *stagedConfig) hasBlueprint() bool {
+	return s != nil && s.tree.Document.Path != ""
+}
+
+// resolveStagedConfig resolves the blueprint's placements and env on the operator's machine and includes the optional loop file.
+// It returns nil when neither file is present and reports any refusal before setup mutates the box.
+func resolveStagedConfig(home config.Home, doc *config.Document, resolution staging.Resolution, stderr io.Writer) (*stagedConfig, error) {
+	var staged stagedConfig
+	if doc != nil {
+		tree, err := resolveBlueprint(*doc, resolution)
+		if err != nil {
+			return nil, refuseSetup(stderr, err)
+		}
+		staged.tree = tree
+		staged.subject = "blueprint " + doc.Path
 	}
-	tree, err := resolveBlueprint(*doc, resolution)
+
+	personal, err := staging.OperatorLoop(home)
 	if err != nil {
 		return nil, refuseSetup(stderr, err)
 	}
-	return &stagedConfig{tree: tree, path: doc.Path}, nil
+	if doc == nil && personal.Path == "" {
+		return nil, nil
+	}
+	if doc == nil {
+		staged.subject = "loop file " + loopfile.Path(home)
+	}
+	staged.tree.Loop = personal
+	return &staged, nil
 }
 
 // resolveBlueprint resolves every placement source and env value doc declares
@@ -405,7 +393,7 @@ func refuseSetup(stderr io.Writer, err error) error {
 // operator is owed is the pipeline's own partial report — and the box has
 // already said what went wrong on their terminal.
 func convergeWorkspace(ctx context.Context, exec connection.Exec, target, box, version string, staged *stagedConfig, stdout, stderr io.Writer) error {
-	if staged == nil || staged.tree.Document.Path == "" {
+	if !staged.hasBlueprint() {
 		if _, err := fmt.Fprintln(stdout, "no blueprint was staged, so the workspace had nothing to converge: no repos, tools, env or placements"); err != nil {
 			return fmt.Errorf("write workspace report: %w", err)
 		}
