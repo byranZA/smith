@@ -14,7 +14,7 @@ The Ubuntu LTS VPS smith turns into a dev machine — either one the operator br
 over, or one smith creates through a provider adapter. Smith provisions it and, given an adapter,
 creates and lists it — **v1 never destroys a box**
 ([ADR-0007](./docs/adr/0007-the-provider-adapter-is-data.md)) — but is not itself the provider.
-It *is* the sandbox, not a container smith runs.
+The box is the sandbox. All repos on it share one trust boundary because the smith user has passwordless sudo and can reach the box's provisioned secrets.
 _Avoid_: server, host (except in `<login>@<host>`), instance, VM.
 
 **Operator's machine**:
@@ -480,8 +480,24 @@ _Avoid_: status label, tag.
 Where specs and tasks live and where the loop reads their state. v1 knows exactly one tracker, GitHub Issues through the `gh` CLI, and uses `gh`'s own authentication, so smith still holds no credential. Knowing GitHub's issue model by name is a deliberate exception to *credential-agnostic* that covers the loop alone and sits behind one seam ([ADR-0012](./docs/adr/0012-the-repo-file.md)).
 _Avoid_: forge (the hosting service, not its issue model), backlog, board.
 
+**Dedicated environment**:
+An environment the operator sets aside for agents and trusts them to use with all the authority available there. Every **box** is dedicated, and the operator can also dedicate a local container, VM or machine.
+_Avoid_: remote (a dedicated environment can be local).
+
+**Personal environment**:
+An environment the operator also uses for other work and has not set aside for agents. The term describes how the operator uses the environment and carries no guarantee of isolation.
+_Avoid_: local (a local environment can be dedicated).
+
+**Unattended run**:
+A loop run that requires no operator input during work or review. An agent can refuse an action and the run can still be unattended.
+_Avoid_: bypass (a permission mode).
+
+**Permission mode**:
+How an agent CLI decides which actions to allow. In an unattended run, auto mode can refuse an action on the operator's behalf, while bypass asks the CLI to lift the checks it allows the operator to disable.
+_Avoid_: attach mode (how the operator connects to a session).
+
 **Agent adapter**:
-smith's built-in knowledge of one coding-agent CLI (`claude`, `codex`, `pi` or `agy` for Google Antigravity). It knows how to run the CLI unattended or attached to a terminal, how to pass it a model and an effort, and whether it can run the built-in **review prompt**. Unlike the provider adapter it is **code, not data**, because there are only a few agent CLIs and what separates them is behaviour, not configuration. Configuration names an adapter and never describes one. An unattended run is always fully autonomous, so there is no permission setting to configure ([ADR-0012](./docs/adr/0012-the-repo-file.md)).
+smith's built-in knowledge of one coding-agent CLI (`claude`, `codex`, `pi` or `agy` for Google Antigravity). It knows how to run the CLI unattended or attached to a terminal, how to pass it a model and an effort, and whether it can run the built-in **review prompt**. Unlike the provider adapter it is **code, not data**, because there are only a few agent CLIs and what separates them is behaviour, not configuration. Configuration names an adapter and never describes one. For unattended work and review the adapter requests the maximum permissions the CLI supports wherever the loop runs. smith has no permission setting ([ADR-0033](./docs/adr/0033-unattended-agents-request-maximum-permissions.md)).
 _Avoid_: backend, provider (reserved for the provider adapter), agent plugin.
 
 **Agent login**:
