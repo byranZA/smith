@@ -181,7 +181,7 @@ smith loop list 42
 
 ### 5. Run the loop on the box
 
-**Unattended work and review request maximum permissions**, even on your own machine. Claude uses `--permission-mode bypassPermissions`. Mandatory CLI and environment restrictions still apply. Choose an environment where you trust the agent with all the files, credentials and services it can reach. On a box that includes other repos, provisioned secrets and passwordless sudo. A task worktree offers no isolation. [How the loop runs agents](docs/loop.md#agents)
+**Unattended work and review request maximum permissions**, even on your own machine. Claude uses `--permission-mode bypassPermissions`. Upgrading smith replaces `auto` with `bypassPermissions`, so Claude can take actions it might previously have refused, even on your personal machine. Mandatory CLI and environment restrictions still apply. Choose an environment where you trust the agent with all the files, credentials and services it can reach. On a box that includes other repos, provisioned secrets and passwordless sudo. A task worktree offers no isolation. [How the loop runs agents](docs/loop.md#agents)
 
 ```sh
 smith loop run dev 42 --repo app

@@ -425,7 +425,9 @@ complete, or the interactive run's task was closed.
 
 Unattended work and review request maximum permissions even locally, with or
 without a stack, in a container or on a box. Claude uses --permission-mode
-bypassPermissions. Mandatory CLI and environment restrictions still apply.
+bypassPermissions. Upgrading smith replaces auto with bypassPermissions, so
+Claude can take actions it might previously have refused, even on your
+personal machine. Mandatory CLI and environment restrictions still apply.
 Choose an environment where you trust the agent with all your access, including
 credentials and other repos. A worktree offers no isolation. Use --interactive
 to supervise a task with the agent's usual approvals.

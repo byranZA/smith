@@ -199,7 +199,7 @@ An **agent adapter** is smith's built-in knowledge of one coding-agent CLI. The 
 | `codex` | `codex exec --yolo <prompt>` | `--config model_reasoning_effort=…` |
 | `pi` | `pi --print <prompt>` | `--thinking` |
 
-Smith passes `bypassPermissions` directly to Claude for every unattended launch, so you need no personal permission settings. If Claude rejects bypass and exits non-zero, the loop counts an agent failure. Each retry requests the same mode. If every attempt fails this way, the run stops as `agent broken`. A launch that cannot start Claude stops the run immediately without counting an attempt.
+Smith passes `bypassPermissions` directly to Claude for every unattended launch, so you need no personal permission settings. Upgrading smith replaces `auto` with `bypassPermissions`, so Claude can take actions it might previously have refused, even on your personal machine. If Claude rejects bypass and exits non-zero, the loop counts an agent failure. Each retry requests the same mode. If every attempt fails this way, the run stops as `agent broken`. A launch that cannot start Claude stops the run immediately without counting an attempt.
 
 The tested Google Antigravity CLI version is **1.6.1**. Smith runs `agy` without checking its version. Install it on the machine running the loop and [sign in on the box](./blueprints.md#the-agents-credential) if you run there. Each invocation uses `--no-server` so commands run with the current worktree's toolchain and smith tools endpoint.
 

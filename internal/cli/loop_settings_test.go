@@ -21,6 +21,7 @@ func TestLoopRunHelpExplainsUnattendedPermissions(t *testing.T) {
 	for _, want := range []string{
 		"Unattended work and review request maximum permissions even locally",
 		"Claude uses --permission-mode bypassPermissions",
+		"Upgrading smith replaces auto with bypassPermissions, so Claude can take actions it might previously have refused, even on your personal machine.",
 		"Mandatory CLI and environment restrictions still apply",
 		"Choose an environment where you trust the agent with all your access",
 	} {
