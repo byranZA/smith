@@ -18,9 +18,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/byranZA/smith/internal/filelock"
 	"github.com/byranZA/smith/internal/gitlock"
 	"github.com/byranZA/smith/internal/hint"
 	"github.com/byranZA/smith/internal/misetrust"
@@ -177,7 +179,7 @@ type StartRequest struct {
 // Start ensures a session is running and returns it. It is not a create verb:
 // it works out what is missing and supplies only that.
 //
-// It refuses first, with nothing yet on disk, on the four things it cannot
+// It refuses before creating a worktree on the four things it cannot
 // make right afterwards: a repo the blueprint does not declare, a derived name
 // another branch already holds, a base named against a branch that already
 // exists, and a branch checked out somewhere that is not a session smith stood
@@ -196,7 +198,7 @@ type StartRequest struct {
 //
 // It stands the session up and returns without connecting to it, which is what
 // makes it drivable with no human present.
-func Start(ctx context.Context, env Env, req StartRequest) (Session, error) {
+func Start(ctx context.Context, env Env, req StartRequest) (started Session, err error) {
 	repo, err := env.repo(req.Repo)
 	if err != nil {
 		return Session{}, err
@@ -208,6 +210,11 @@ func Start(ctx context.Context, env Env, req StartRequest) (Session, error) {
 
 	stand := newStandUp(env, repo, branch, req.Base)
 	stood := Session{Name: stand.name, Repo: repo.Name, Branch: branch, Live: true, Driver: driverOf(req.Command)}
+	lock, err := stand.lockStart()
+	if err != nil {
+		return Session{}, fmt.Errorf("start session %s: %w", stand.name, err)
+	}
+	defer func() { err = errors.Join(err, filelock.Unlock(lock), lock.Close()) }()
 
 	worktrees, err := listWorktrees(ctx, env.Git, stand.bare)
 	if err != nil {
@@ -287,8 +294,7 @@ func newStandUp(env Env, repo Repo, branch, base string) standUp {
 	}
 }
 
-// refuse reports the reasons this session must not be stood up. It runs before
-// anything is on disk, so a refusal leaves the box exactly as it found it.
+// refuse reports the reasons this session must not be stood up before changing a worktree.
 func (s standUp) refuse(worktrees []worktree, exists bool) error {
 	// This enumeration is the one reason Start looks before it creates: the
 	// sanitizer is lossy, so two branches can derive one name, and a session
@@ -308,9 +314,24 @@ func (s standUp) refuse(worktrees []worktree, exists bool) error {
 	return nil
 }
 
-// worktree ensures the branch has a checkout of its own and answers with it,
-// along with whether the session is already live in it — the one case that
-// leaves the worktree untouched, because a running process is in it.
+// lockStart excludes other starts for this session from the live probe through tmux launch.
+func (s standUp) lockStart() (*os.File, error) {
+	path := filepath.Join(s.bare, "smith-start-"+s.name)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, fmt.Errorf("open session startup lock: %w", err)
+	}
+	locked, err := filelock.Try(f)
+	if err != nil {
+		return nil, fmt.Errorf("lock session startup: %w", errors.Join(err, f.Close()))
+	}
+	if !locked {
+		return nil, errors.Join(errors.New("another launch is in progress"), f.Close())
+	}
+	return f, nil
+}
+
+// worktree ensures the branch has a checkout of its own and reports whether the session is live in it.
 func (s standUp) worktree(ctx context.Context, env Env, worktrees []worktree, exists bool) (string, bool, error) {
 	if held, ok := heldBy(worktrees, s.branch); ok {
 		return held.path, isLive(ctx, env.Tmux, s.name), nil

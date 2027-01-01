@@ -1,11 +1,13 @@
 package cli
 
 import (
+	"os"
 	"strings"
 	"testing"
 
 	"github.com/byranZA/smith/internal/config"
 	"github.com/byranZA/smith/internal/connection"
+	"github.com/byranZA/smith/internal/loopfile"
 	"github.com/byranZA/smith/internal/relay"
 )
 
@@ -13,6 +15,9 @@ import (
 func laptopLoop(t *testing.T, ssh connection.Exec, gh *fakeTracker) loopWiring {
 	t.Helper()
 	dir := t.TempDir()
+	if err := os.WriteFile(loopfile.Path(config.NewHome(dir)), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	writeInventory(t, dir, `{"schema_version":1,"boxes":{"dev":{"target":"smith@100.92.14.7"}}}`)
 	return loopWiring{
 		gh:       gh,

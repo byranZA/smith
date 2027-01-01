@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -40,7 +41,7 @@ type sessionRun struct {
 // startSession runs a loop run's preflight on this box in the foreground, then
 // starts a loop-driven session in the repo's worktree for the work branch,
 // whose root process is the same loop run without --repo, and reports how to
-// watch it. Every refusal comes before anything is on disk, and a live session
+// watch it. Every refusal comes before creating a worktree, and a live session
 // on the work branch is one. Settings, presets and prompt are checked where the
 // root process will read them, each open task's preset among them, and a new
 // branch is cut from the commit they were checked at. The issue is read with
@@ -69,7 +70,7 @@ func (w loopWiring) startSession(cmd *cobra.Command, ref tracker.Ref, run sessio
 		return reportInvalid(cmd, err)
 	}
 	req := session.StartRequest{Repo: run.repo, Branch: run.branch, Base: run.base}
-	personal, snapshot, err := staging.LoadLoop(w.root)
+	personal, snapshot, err := w.sessionSettings(cmd, inv.Box)
 	if err != nil {
 		return reportInvalid(cmd, err)
 	}
@@ -180,6 +181,9 @@ func (w loopWiring) recorder(ctx context.Context, inSession bool) (loop.Recorder
 	snapshot, err := record.LoopFile()
 	if err != nil {
 		return nil, nil, fmt.Errorf("read session settings: %w", err)
+	}
+	if snapshot == nil {
+		return nil, nil, errors.New("missing session loop file")
 	}
 	return sessionRecorder{record: record}, snapshot, nil
 }
@@ -302,6 +306,30 @@ func (d dirExec) Run(ctx context.Context, name string, args []string, stdin io.R
 	return nil
 }
 
+// sessionSettings keeps the validated bytes for this run independent of later syncs.
+func (w loopWiring) sessionSettings(cmd *cobra.Command, box string) (loopfile.File, []byte, error) {
+	if box == "" {
+		personal, data, err := staging.LoadLoop(w.root)
+		if err != nil {
+			return loopfile.File{}, nil, fmt.Errorf("resolve session settings: %w", err)
+		}
+		return personal, data, nil
+	}
+	personal, file, err := staging.ReceiveLoop(cmd.InOrStdin())
+	if err != nil {
+		return loopfile.File{}, nil, fmt.Errorf("resolve session settings from relay: %w", err)
+	}
+	stream, err := staging.Encode(staging.Tree{Loop: file})
+	if err != nil {
+		return loopfile.File{}, nil, fmt.Errorf("encode loop file: %w", err)
+	}
+	args := []string{"-n", relay.BoxSmith, "machine", "stage-config"}
+	if err := w.stage.Run(cmd.Context(), "sudo", args, bytes.NewReader(stream), io.Discard, cmd.ErrOrStderr()); err != nil {
+		return loopfile.File{}, nil, fmt.Errorf("sync loop file: %w", err)
+	}
+	return personal, file.Bytes, nil
+}
+
 // relayRun relays a loop run to box, as the on-box `loop run --repo` with
 // every flag the operator set, streaming back its preflight output and exit
 // status and never attaching. A run naming no repo, or asking to be
@@ -319,9 +347,17 @@ func (w loopWiring) relayRun(cmd *cobra.Command, box string, run sessionRun) err
 	if err != nil {
 		return reportInvalid(cmd, err)
 	}
+	home, err := w.home()
+	if err != nil {
+		return reportInvalid(cmd, err)
+	}
+	stream, err := staging.EncodeLoop(home)
+	if err != nil {
+		return reportInvalid(cmd, err)
+	}
 	verb := relay.Verb{Target: target, Box: box, Version: w.version, Args: append([]string{"loop", "run"}, typed(cmd, []string{run.issue})...)}
 	send := func() error {
-		return relay.Send(cmd.Context(), connection.New(verb.Target, w.ssh), verb, cmd.OutOrStdout(), cmd.ErrOrStderr())
+		return relay.SendWithInput(cmd.Context(), connection.New(verb.Target, w.ssh), verb, bytes.NewReader(stream), cmd.OutOrStdout(), cmd.ErrOrStderr())
 	}
 	return reportRelay(cmd, w.skew.react(cmd, box, send))
 }

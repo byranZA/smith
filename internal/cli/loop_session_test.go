@@ -18,6 +18,7 @@ import (
 	"github.com/byranZA/smith/internal/connection"
 	"github.com/byranZA/smith/internal/hint"
 	"github.com/byranZA/smith/internal/misetrust"
+	"github.com/byranZA/smith/internal/session"
 	"github.com/byranZA/smith/internal/staging"
 	"github.com/byranZA/smith/internal/tracker"
 )
@@ -114,6 +115,28 @@ func TestDirectSessionKeepsAnEmptyStarterAcrossASync(t *testing.T) {
 	}
 }
 
+func TestSessionRootRefusesAMissingSnapshotInsteadOfUsingTheLatestSync(t *testing.T) {
+	box, workspace := sessionLoop(t, readySpec(), &tmuxBox{})
+	box = withLoopFile(t, box, opusLoopFile)
+	if _, stderr, code := runLoopRun(t, box, "42", "--repo", "smith"); code != 0 {
+		t.Fatalf("loop run --repo exited %d, stderr %q, want success", code, stderr)
+	}
+	dir := filepath.Join(workspace, "smith", "worktrees", "smith-42-the-loop")
+	record, err := session.OpenRecord(t.Context(), box.git, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := record.Conclude("complete"); err != nil {
+		t.Fatal(err)
+	}
+	box.workdir = func() (string, error) { return dir, nil }
+	box.lookPath = onPath
+	_, stderr, code := runLoopRun(t, box, "42", "--branch=smith/42-the-loop", "--in-session")
+	if code != 1 || !strings.Contains(stderr, "missing session loop file") {
+		t.Errorf("session root exited %d, stderr %q, want missing session loop file", code, stderr)
+	}
+}
+
 func TestDirectSessionKeepsItsPreflightSettingsAcrossASync(t *testing.T) {
 	tmux := &tmuxBox{}
 	gh := readySpec()
@@ -198,7 +221,9 @@ func TestLoopRunOnABoxNamesTheSessionAndHowToWatchIt(t *testing.T) {
 
 func TestLoopRunOnABoxRelayedNamesTheBoxInTheCommandsItPrints(t *testing.T) {
 	w, _ := sessionLoop(t, readySpec(), &tmuxBox{})
+	w.stage = loopSudo{root: w.root}
 	root := &cobra.Command{Use: "smith", SilenceUsage: true, SilenceErrors: true}
+	root.SetIn(strings.NewReader(`""`))
 	root.PersistentFlags().String(relayedBoxFlag, "", "")
 	root.AddCommand(newLoopCmd(inRepo(t, w)))
 	root.SetArgs([]string{"loop", "run", "42", "--agent", "claude", "--repo", "smith", "--" + relayedBoxFlag, "dev"})

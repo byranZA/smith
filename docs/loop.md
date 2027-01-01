@@ -200,6 +200,8 @@ list:   smith session list
 
 `smith loop run <box> <issue> --repo <name>` from your own machine relays the run over SSH to the box's smith, the way the `session` verbs do. The box runs `smith loop run <issue> --repo <name>` with every loop flag you set (`--preset`, `--agent`, `--model`, `--effort`, `--max-iterations`, `--max-attempts`, `--branch`, `--base`, `--no-push`, `--no-review`), so it starts the same loop-driven session as above. The preflight output and the exit status come back to your terminal, and smith returns once the session is live. It never attaches: run the printed `smith session attach <box> <name>` to watch.
 
+Each relay validates your current `~/.smith/loop.yaml` before connecting. The box checks the complete transfer and replaces `/etc/smith/loop.yaml` atomically before preflight. An interrupted transfer leaves the previous copy intact. The session keeps the settings it used for preflight even if another launch syncs a different file. Flags such as `--no-review` apply only to that run.
+
 A box running a different version of smith is handled as for the `session` verbs: asked about at a terminal, refused with the `smith machine upgrade <box>` to run otherwise. `--repo` is required with a box, and `--interactive` is refused with one before anything is relayed.
 
 ## Agents
@@ -279,7 +281,7 @@ A **preset** is a named agent, model and effort, chosen whole, so a model never 
 
 A **role** is a job smith hands an agent. smith defines the roles, and `roles:` says which preset each one runs on. `work` works every task, unattended or with `--interactive`. `review` reviews the whole work branch once, after the last task closes, and is off unless the file sets it (see [the review](#the-review)). Each task that needs an agent must resolve one from a run flag, its label or `roles.work`.
 
-Every run requires a loop file even with `--agent`. On your machine, Smith reads `~/.smith/loop.yaml`. When you run directly over SSH, Smith reads the last synced copy at `/etc/smith/loop.yaml`. Run `smith machine setup` from your machine to sync it. Run `smith init` to create a commented starter, or `smith init --agent claude` to set up Claude for work. With a blank starter, `smith loop run 42 --agent codex` runs Codex for that execution. Your choices apply across repositories.
+Every run requires a loop file even with `--agent`. On your machine, Smith reads `~/.smith/loop.yaml`. When you run directly over SSH, Smith reads the last synced copy at `/etc/smith/loop.yaml`. Both `smith machine setup` and a relayed `smith loop run` sync it from your machine. Run `smith init` to create a commented starter, or `smith init --agent claude` to set up Claude for work. With a blank starter, `smith loop run 42 --agent codex` runs Codex for that execution. Your choices apply across repositories.
 
 This loop file uses Claude for work and Codex for review. Each task and the review get one attempt, with five agent runs in all.
 

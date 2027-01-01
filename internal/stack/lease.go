@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/byranZA/smith/internal/blueprint"
+	"github.com/byranZA/smith/internal/filelock"
 )
 
 // Record is what a lease file holds about the stack its holder brought up.
@@ -74,7 +75,7 @@ func acquire(state, key string) (*lease, error) {
 		if err != nil {
 			return nil, fmt.Errorf("open the stack lease: %w", err)
 		}
-		locked, err := tryLock(f)
+		locked, err := filelock.Try(f)
 		if err != nil {
 			return nil, errors.Join(fmt.Errorf("lock the stack lease %s: %w", p, err), closeLease(f))
 		}
@@ -173,12 +174,15 @@ func Holder(state, key string) (rec *Record, err error) {
 		return nil, fmt.Errorf("open the stack lease: %w", err)
 	}
 	defer func() { err = errors.Join(err, closeLease(f)) }()
-	locked, err := tryLock(f)
+	locked, err := filelock.Try(f)
 	if err != nil {
 		return nil, fmt.Errorf("lock the stack lease: %w", err)
 	}
 	if locked {
-		return nil, unlock(f)
+		if err := filelock.Unlock(f); err != nil {
+			return nil, fmt.Errorf("unlock the stack lease: %w", err)
+		}
+		return nil, nil
 	}
 	return read(f)
 }

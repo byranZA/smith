@@ -1,6 +1,7 @@
 //go:build !windows
 
-package stack
+// Package filelock provides exclusive advisory locks released on close or process exit.
+package filelock
 
 import (
 	"errors"
@@ -9,10 +10,8 @@ import (
 	"syscall"
 )
 
-// tryLock takes an exclusive advisory lock on f without waiting, and reports
-// whether it got it. The kernel frees the lock when f closes or its process
-// dies.
-func tryLock(f *os.File) (bool, error) {
+// Try takes an exclusive advisory lock on f without waiting and reports whether it got it.
+func Try(f *os.File) (bool, error) {
 	err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
 	if errors.Is(err, syscall.EWOULDBLOCK) {
 		return false, nil
@@ -23,8 +22,8 @@ func tryLock(f *os.File) (bool, error) {
 	return true, nil
 }
 
-// unlock frees f's lock.
-func unlock(f *os.File) error {
+// Unlock frees f's lock.
+func Unlock(f *os.File) error {
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_UN); err != nil {
 		return fmt.Errorf("unlock: %w", err)
 	}

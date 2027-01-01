@@ -60,6 +60,7 @@ type loopWiring struct {
 	home     homeResolver
 	workdir  workdirResolver
 	ssh      connection.Exec
+	stage    connection.Exec
 	version  string
 	skew     skew
 	term     terminal
@@ -106,6 +107,7 @@ func systemLoop() loopWiring {
 		home:     userConfigHome,
 		workdir:  currentDir,
 		ssh:      connection.System(),
+		stage:    connection.System(),
 		version:  resolveVersion(),
 		skew:     operatorSkew(),
 		term:     secret.NewStdTerminal(),
@@ -476,8 +478,9 @@ provisioned secrets. A worktree offers no isolation. Use a dedicated environment
 with scoped credentials for isolation.
 
 Run smith init to create ~/.smith/loop.yaml on your machine.
-On a box, direct runs use /etc/smith/loop.yaml. Run smith machine setup from
-your machine to sync it.
+Each relayed run syncs your current loop file to /etc/smith/loop.yaml on the
+box. Direct runs use the last copy synced by setup or relay. Each session
+keeps its own settings from preflight through completion.
 Choose an agent with --agent or a preset with --preset. Otherwise each task
 uses its preset:<name> label, then roles.work. Set roles.review to enable
 review of a completed unattended execution.
@@ -542,7 +545,7 @@ started again.`, "With nobody at the terminal, --interactive refuses at once, na
 			}
 			l := loop.Loop{Recorder: recorder, Progress: cmd.ErrOrStderr(), Limits: limits, Launcher: w.launcher, Preparer: w.preparer, Hostname: w.hostname, Box: invocation(cmd, "loop run", nil).Box}
 			var personal loopfile.File
-			if snapshot != nil {
+			if inSession {
 				personal, err = loopfile.Parse(snapshot)
 			} else {
 				personal, err = w.personal(onBox)
