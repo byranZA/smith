@@ -88,16 +88,20 @@ smith init
 smith blueprint check personal
 ```
 
-`smith init` creates `~/.smith/` and writes two **starters** — a commented
-`preferences.yaml` and a blueprint `blueprints/personal.yaml` — filling in your
-git identity from your global git config when one is set. Both are valid as
-written and resolve to built-in defaults, apart from the git identity init
-filled in, until you uncomment something; `smith
-blueprint check personal` shows what they resolve to. It never overwrites a file
-that already exists, so it is safe to re-run. When you are ready,
-`smith machine setup <login>@<host> --blueprint personal` provisions a box from
-it — see [Blueprints and preferences](./blueprints.md) for what goes in each
-file and [Provisioning a box](./provisioning.md) for setup itself.
+`smith init` creates `~/.smith/` and writes three commented starters. It fills in your Git identity in `preferences.yaml` from your global Git config when available. Run `smith blueprint check personal` to see how those preferences combine with `blueprints/personal.yaml`.
+
+The loop file `~/.smith/loop.yaml` starts with work and review unset. To choose a work agent immediately, use one of these commands in place of plain `smith init`. Replace `example` with a model your agent supports.
+
+```sh
+smith init --agent codex
+smith init --agent codex --model example --effort high
+```
+
+Either command creates a preset named `codex` and assigns it to `roles.work`. Review stays off until you assign a preset to `roles.review`. Omitting `--model` or `--effort` lets the agent choose its default.
+
+You can rerun `smith init` to create missing files. It reports existing files as left alone, so edit `loop.yaml` directly to change your choices.
+
+When you are ready, `smith machine setup <login>@<host> --blueprint personal` provisions a box. See [Blueprints and preferences](./blueprints.md) and [Provisioning a box](./provisioning.md).
 
 ## Verify the checksum
 

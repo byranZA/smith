@@ -13,13 +13,14 @@ import (
 
 	"github.com/byranZA/smith/internal/blueprint"
 	"github.com/byranZA/smith/internal/config"
+	"github.com/byranZA/smith/internal/loopfile"
 	"github.com/byranZA/smith/internal/starter"
 )
 
-func TestScaffoldCreatesBothStartersInAnEmptyHome(t *testing.T) {
+func TestScaffoldCreatesAllStartersInAnEmptyHome(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), ".smith")
 
-	got, err := starter.Scaffold(config.NewHome(dir), blueprint.Git{})
+	got, err := starter.Scaffold(config.NewHome(dir), blueprint.Git{}, loopfile.Preset{})
 	if err != nil {
 		t.Fatalf("Scaffold() err = %v, want nil", err)
 	}
@@ -27,9 +28,17 @@ func TestScaffoldCreatesBothStartersInAnEmptyHome(t *testing.T) {
 	want := []starter.Outcome{
 		{Path: filepath.Join(dir, "preferences.yaml"), Created: true},
 		{Path: filepath.Join(dir, "blueprints", "personal.yaml"), Created: true},
+		{Path: filepath.Join(dir, "loop.yaml"), Created: true},
 	}
-	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+	if !slices.Equal(got, want) {
 		t.Errorf("Scaffold() = %+v, want %+v", got, want)
+	}
+	info, err := os.Stat(filepath.Join(dir, "loop.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := info.Mode().Perm(); got != 0o600 {
+		t.Errorf("loop.yaml mode = %o, want 0600", got)
 	}
 }
 
@@ -37,7 +46,7 @@ func TestScaffoldCreatesBothStartersInAnEmptyHome(t *testing.T) {
 // errors, returning its outcomes.
 func scaffold(t *testing.T, dir string) []starter.Outcome {
 	t.Helper()
-	got, err := starter.Scaffold(config.NewHome(dir), blueprint.Git{})
+	got, err := starter.Scaffold(config.NewHome(dir), blueprint.Git{}, loopfile.Preset{})
 	if err != nil {
 		t.Fatalf("Scaffold() err = %v, want nil", err)
 	}
@@ -215,7 +224,7 @@ func TestScaffoldNamesThePathItCannotWrite(t *testing.T) {
 	// whatever the account running the test is allowed to do.
 	writeFile(t, blueprints, "not a directory\n")
 
-	_, err := starter.Scaffold(config.NewHome(dir), blueprint.Git{})
+	_, err := starter.Scaffold(config.NewHome(dir), blueprint.Git{}, loopfile.Preset{})
 
 	if err == nil || !strings.Contains(err.Error(), blueprints) {
 		t.Errorf("Scaffold() err = %v, want an error naming %s", err, blueprints)
@@ -362,7 +371,7 @@ func TestScaffoldDeclaresTheGitIdentityItIsGiven(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
-			if _, err := starter.Scaffold(config.NewHome(dir), identity); err != nil {
+			if _, err := starter.Scaffold(config.NewHome(dir), identity, loopfile.Preset{}); err != nil {
 				t.Fatalf("Scaffold() err = %v, want nil", err)
 			}
 
@@ -380,7 +389,7 @@ func TestScaffoldDeclaresTheGitIdentityItIsGiven(t *testing.T) {
 func TestScaffoldReportsTheIdentityOnlyWhereItDeclaredOne(t *testing.T) {
 	identity := blueprint.Git{UserName: "Ada Lovelace"}
 
-	fresh, err := starter.Scaffold(config.NewHome(t.TempDir()), identity)
+	fresh, err := starter.Scaffold(config.NewHome(t.TempDir()), identity, loopfile.Preset{})
 	if err != nil {
 		t.Fatalf("Scaffold() err = %v, want nil", err)
 	}
@@ -390,7 +399,7 @@ func TestScaffoldReportsTheIdentityOnlyWhereItDeclaredOne(t *testing.T) {
 
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, "preferences.yaml"), "access: public\n")
-	existing, err := starter.Scaffold(config.NewHome(dir), identity)
+	existing, err := starter.Scaffold(config.NewHome(dir), identity, loopfile.Preset{})
 	if err != nil {
 		t.Fatalf("Scaffold() err = %v, want nil", err)
 	}

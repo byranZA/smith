@@ -1,0 +1,17 @@
+# Your loop settings apply across repositories.
+# Example preset and role assignments
+# presets:
+#   codex:
+#     agent: codex
+#     model: example
+#     effort: high
+# roles:
+#   work: codex
+#   review: codex
+
+# Leave review unset to skip review. Model and effort are optional.
+# Omit agent_runs for no cap.
+# Each task or review gets two attempts by default.
+# limits:
+#   agent_runs: 5
+#   task_attempts: 2

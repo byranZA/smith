@@ -4,6 +4,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/byranZA/smith/internal/blueprint"
+	"github.com/byranZA/smith/internal/yamlmap"
 )
 
 // stackKey is the repo file key the stack is set under.
@@ -27,12 +28,12 @@ func (s Stack) Declared() bool { return s != Stack{} }
 // stackFindings has accepted it.
 func stackOf(node *yaml.Node) Stack {
 	var s Stack
-	for _, e := range effectiveEntries(node) {
-		switch e.key.Value {
+	for _, e := range yamlmap.Entries(node) {
+		switch e.Key.Value {
 		case "up":
-			s.Up = e.value.Value
+			s.Up = e.Value.Value
 		case "down":
-			s.Down = e.value.Value
+			s.Down = e.Value.Value
 		}
 	}
 	return s
@@ -41,12 +42,11 @@ func stackOf(node *yaml.Node) Stack {
 // stackFindings checks that the stack the document sets, if any, is a mapping
 // of one non-empty string up and one non-empty string down and nothing else,
 // reporting each fault with its line.
-func stackFindings(data []byte) []blueprint.Finding {
-	var doc yaml.Node
-	if err := yaml.Unmarshal(data, &doc); err != nil || len(doc.Content) == 0 {
+func stackFindings(top *yaml.Node) []blueprint.Finding {
+	if top == nil {
 		return nil
 	}
-	key, value := effectiveEntry(doc.Content[0], stackKey)
+	key, value := yamlmap.Lookup(top, stackKey)
 	if key == nil {
 		return nil
 	}
@@ -55,18 +55,18 @@ func stackFindings(data []byte) []blueprint.Finding {
 	}
 	var findings []blueprint.Finding
 	seen := map[string]bool{}
-	for _, e := range effectiveEntries(value) {
-		name := e.key.Value
+	for _, e := range yamlmap.Entries(value) {
+		name := e.Key.Value
 		switch name {
 		case "up", "down":
 			seen[name] = true
-			if e.value.Kind != yaml.ScalarNode || e.value.Tag != "!!str" {
-				findings = append(findings, blueprint.Finding{Line: e.key.Line, Path: stackKey + "." + name, Message: name + " must be one string"})
-			} else if e.value.Value == "" {
-				findings = append(findings, blueprint.Finding{Line: e.key.Line, Path: stackKey + "." + name, Message: name + " must be a non-empty string"})
+			if e.Value.Kind != yaml.ScalarNode || e.Value.Tag != "!!str" {
+				findings = append(findings, blueprint.Finding{Line: e.Key.Line, Path: stackKey + "." + name, Message: name + " must be one string"})
+			} else if e.Value.Value == "" {
+				findings = append(findings, blueprint.Finding{Line: e.Key.Line, Path: stackKey + "." + name, Message: name + " must be a non-empty string"})
 			}
 		default:
-			findings = append(findings, blueprint.Finding{Line: e.key.Line, Path: stackKey, Message: `unknown field "` + name + `"`})
+			findings = append(findings, blueprint.Finding{Line: e.Key.Line, Path: stackKey, Message: `unknown field "` + name + `"`})
 		}
 	}
 	if !seen["up"] {

@@ -7,40 +7,32 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/byranZA/smith/internal/gitidentity"
+	"github.com/byranZA/smith/internal/loopfile"
 	"github.com/byranZA/smith/internal/starter"
 )
 
-// newInitCmd builds `smith init`, which scaffolds the operator's config home
-// with starters: it creates the home and writes a starter preferences file and
-// a starter blueprint wherever no file is already there. It takes no arguments
-// and asks no questions, is never relayed to a box, and reports every file as
-// created or left alone before pointing at the next two commands. Exit 0
-// unless a write fails, which is reported naming the path.
-//
-// The git identity in the starter preferences comes from the global git config,
-// read through git; a machine without git, or without an identity set, gets
-// the placeholder left commented.
+// newInitCmd builds smith init to scaffold the operator's config home.
 func newInitCmd(resolve homeResolver, git gitidentity.Runner) *cobra.Command {
-	return &cobra.Command{
+	var worker loopfile.Preset
+	cmd := &cobra.Command{
 		Use:         "init",
 		Annotations: verbTraits(false, false, false),
-		Short:       "Scaffold the config home with starter preferences and a starter blueprint",
-		Long: `Create the config home and write a starter preferences file and a starter
-blueprint wherever no file is already there, then name the two commands that
-take it to a built box. A file already there is left alone. The git identity
-in the starter preferences comes from the global git config.
+		Short:       "Create starter preferences, a personal blueprint and a loop file",
+		Long: `Create missing starters in the config home and report each file.
+Preferences take your identity from the global git config when available.
+The loop file leaves work and review unset. Use --agent to choose a work
+preset, optionally with --model and --effort. Existing files are left alone.
 
 ` + exits(0, 1),
-		Example: `  smith init`,
-		Args:    cobra.NoArgs,
+		Example: `  smith init
+  smith init --agent codex --model example --effort high`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			home, err := resolve()
 			if err != nil {
 				return err
 			}
-			outcomes, scaffoldErr := starter.Scaffold(home, gitidentity.Global(cmd.Context(), git))
-			// What was settled before a failure is still reported, so the
-			// operator knows which files are theirs to look at.
+			outcomes, scaffoldErr := starter.Scaffold(home, gitidentity.Global(cmd.Context(), git), worker)
 			if _, err := fmt.Fprint(cmd.OutOrStdout(), outcomeLines(outcomes)); err != nil {
 				return fmt.Errorf("write report: %w", err)
 			}
@@ -53,6 +45,10 @@ in the starter preferences comes from the global git config.
 			return nil
 		},
 	}
+	cmd.Flags().StringVar(&worker.Agent, "agent", "", "agent for the work preset in a new loop file")
+	cmd.Flags().StringVar(&worker.Model, "model", "", "model for the work preset (requires --agent)")
+	cmd.Flags().StringVar(&worker.Effort, "effort", "", "effort for the work preset (low, medium, high, requires --agent)")
+	return cmd
 }
 
 // nextSteps is how init ends: the two commands that take a scaffolded config

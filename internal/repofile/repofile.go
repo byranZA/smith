@@ -13,6 +13,8 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/byranZA/smith/internal/blueprint"
+	"github.com/byranZA/smith/internal/loopfile"
+	"github.com/byranZA/smith/internal/yamlmap"
 )
 
 // subject is how a report about the repo file names it.
@@ -40,17 +42,17 @@ type File struct {
 	Stack Stack `yaml:"-"`
 }
 
-// Preset is a named agent setting, chosen whole: the agent adapter, the model
-// it runs and how hard it thinks. An empty model or effort is unset, and the
-// agent uses its own default for it.
-type Preset struct {
-	// Agent names the agent adapter the work is handed to.
-	Agent string `yaml:"agent"`
-	// Model is the model the agent runs, passed to it verbatim.
-	Model string `yaml:"model"`
-	// Effort is how hard the agent thinks, on smith's own scale.
-	Effort string `yaml:"effort"`
-}
+// Preset is a named agent setting.
+type Preset = loopfile.Preset
+
+// Limits bound unattended runs.
+type Limits = loopfile.Limits
+
+// WorkRole names the role that works tasks.
+const WorkRole = loopfile.WorkRole
+
+// ReviewRole names the role that reviews completed work.
+const ReviewRole = loopfile.ReviewRole
 
 // Labels are the names of the tracker's triage labels. A name left empty is
 // unset, and the loop falls back to its built-in default for it.
@@ -72,7 +74,7 @@ type document struct {
 	Prepare yaml.Node `yaml:"prepare"`
 	// Stack is the node written under stackKey.
 	Stack yaml.Node `yaml:"stack"`
-	// Limits is the node written under limitsKey.
+	// Limits is the node written under limits.
 	Limits yaml.Node `yaml:"limits"`
 	// Agent, Model and Effort are the retired flat keys, taken as whatever
 	// was written so that their own check reports them.
@@ -92,21 +94,17 @@ func Parse(data []byte) (File, error) {
 	if err := blueprint.DecodeStrict(data, subject, &doc); err != nil {
 		return File{}, fmt.Errorf("parse repo file: %w", err)
 	}
-	if err := validationError(slices.Concat(flatFindings(data), presetFindings(data), roleFindings(data, doc.Presets), labelFindings(data), prepareFindings(data), stackFindings(data), limitsFindings(data))); err != nil {
+	top := yamlmap.Root(data)
+	limits, findings := loopfile.Validate(top, doc.Presets)
+	if err := validationError(slices.Concat(flatFindings(top), findings, labelFindings(top), prepareFindings(top), stackFindings(top))); err != nil {
 		return File{}, err
 	}
 	f := doc.File
-	f.Prepare = resolved(&doc.Prepare).Value
+	f.Prepare = yamlmap.Resolve(&doc.Prepare).Value
 	if doc.Stack.Kind != 0 {
-		f.Stack = stackOf(resolved(&doc.Stack))
+		f.Stack = stackOf(yamlmap.Resolve(&doc.Stack))
 	}
-	if doc.Limits.Kind != 0 {
-		limits, err := limitsOf(resolved(&doc.Limits))
-		if err != nil {
-			return File{}, err
-		}
-		f.Limits = limits
-	}
+	f.Limits = limits
 	return f, nil
 }
 

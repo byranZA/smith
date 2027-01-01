@@ -20,19 +20,16 @@ cannot drift out of the schema:
 - [`docs/examples/adapters/`](./examples/adapters/) — provider adapters on
   their own, explained field by field in [Provider adapters](./providers.md)
 
-They are the filled-in reference. The fastest way in is `smith init`, which
-writes commented **starters** into the config home — `preferences.yaml` and a
-blueprint named `personal` — valid as written and never overwriting a file
-already there. Fill them in, borrowing from the examples, and run
-`smith blueprint check personal`.
+Run `smith init` to create commented starters for `preferences.yaml`, a blueprint named `personal` and your [loop file](./install.md#first-step-smith-init). Smith leaves existing files alone. Fill in the preferences and blueprint using the examples, then run `smith blueprint check personal`.
 
 ## The config home
 
 Everything lives under `~/.smith/`:
 
-```
+```text
 ~/.smith/
   preferences.yaml      # yours, across every box
+  loop.yaml             # your presets, roles and limits across repositories
   blueprints/
     acme.yaml           # selected as `acme`
     prod.yaml
