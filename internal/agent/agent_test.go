@@ -110,7 +110,7 @@ func TestClaudeRunsInteractiveAttachedToTheTerminal(t *testing.T) {
 
 	got := adapter.Interactive("do #43", Options{Model: "opus", Effort: High})
 
-	want := []string{"--model", "opus", "--effort", "high", "do #43"}
+	want := []string{"--permission-mode", "bypassPermissions", "--model", "opus", "--effort", "high", "do #43"}
 	if got.Name != "claude" || !slices.Equal(got.Args, want) || !got.Attached {
 		t.Errorf("Interactive() = %+v, want claude attached with args %q", got, want)
 	}
@@ -145,9 +145,9 @@ func TestAgentCommandsPreserveOptionsAndTerminalSettings(t *testing.T) {
 		{"agy unattended high effort", "agy", false, Options{Model: "example-model", Effort: High},
 			Command{Name: "agy", Args: []string{"--no-server", "--dangerously-skip-permissions", "--model", "example-model", "--effort", "high", "--print", "do #43"}, HoldStderr: true}},
 		{"agy interactive", "agy", true, Options{Model: "example-model", Effort: High},
-			Command{Name: "agy", Args: []string{"--no-server", "--model", "example-model", "--effort", "high", "--prompt-interactive", "do #43"}, Attached: true}},
+			Command{Name: "agy", Args: []string{"--no-server", "--dangerously-skip-permissions", "--model", "example-model", "--effort", "high", "--prompt-interactive", "do #43"}, Attached: true}},
 		{"claude interactive", "claude", true, Options{},
-			Command{Name: "claude", Args: []string{"do #43"}, Attached: true}},
+			Command{Name: "claude", Args: []string{"--permission-mode", "bypassPermissions", "do #43"}, Attached: true}},
 		{"codex unattended", "codex", false, Options{},
 			Command{Name: "codex", Args: []string{"exec", "--yolo", "do #43"}, HoldStderr: true}},
 		{"codex unattended with a model", "codex", false, Options{Model: "gpt-5.5-codex"},
@@ -159,9 +159,9 @@ func TestAgentCommandsPreserveOptionsAndTerminalSettings(t *testing.T) {
 		{"codex unattended model and high effort", "codex", false, Options{Model: "o3", Effort: High},
 			Command{Name: "codex", Args: []string{"exec", "--yolo", "--model", "o3", "--config", `model_reasoning_effort="high"`, "do #43"}, HoldStderr: true}},
 		{"codex interactive", "codex", true, Options{},
-			Command{Name: "codex", Args: []string{"do #43"}, Attached: true}},
+			Command{Name: "codex", Args: []string{"--yolo", "do #43"}, Attached: true}},
 		{"codex interactive model and high effort", "codex", true, Options{Model: "o3", Effort: High},
-			Command{Name: "codex", Args: []string{"--model", "o3", "--config", `model_reasoning_effort="high"`, "do #43"}, Attached: true}},
+			Command{Name: "codex", Args: []string{"--yolo", "--model", "o3", "--config", `model_reasoning_effort="high"`, "do #43"}, Attached: true}},
 		{"pi unattended", "pi", false, Options{},
 			Command{Name: "pi", Args: []string{"--print", "do #43"}}},
 		{"pi unattended with a model", "pi", false, Options{Model: "anthropic/some-new-model"},

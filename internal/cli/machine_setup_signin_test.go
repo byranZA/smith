@@ -40,9 +40,9 @@ func runSetupSigningInBox(t *testing.T, term terminal, box *setupSSH) (stdout, s
 	return out.String(), errBuf.String(), box, code
 }
 
-func TestSetupWarnsOfUnattendedAgentAuthorityWithoutPrompting(t *testing.T) {
+func TestSetupWarnsOfAgentAuthorityWithoutPrompting(t *testing.T) {
 	t.Parallel()
-	const want = "warning: unattended agents request maximum permissions. They can use passwordless sudo and reach other repos and provisioned secrets on the box.\n"
+	const want = "warning: interactive and unattended agents request maximum permissions. They can use passwordless sudo and reach other repos and provisioned secrets on the box. Use a dedicated box with scoped credentials.\n"
 	for _, tt := range []struct {
 		name     string
 		attended bool

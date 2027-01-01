@@ -186,8 +186,8 @@ func TestRunInteractiveOpensALabelledTaskOnItsOwnPreset(t *testing.T) {
 		t.Fatalf("RunInteractive() error = %v", err)
 	}
 
-	if len(b.launched) != 1 || b.launched[0].Name != "codex" || !b.launched[0].Attached || !slices.Equal(b.launched[0].Args[:2], []string{"--model", "gpt-6.1-sol"}) {
-		t.Errorf("RunInteractive() launched %+v, want codex attached with model gpt-6.1-sol", b.launched)
+	if len(b.launched) != 1 || b.launched[0].Name != "codex" || !b.launched[0].Attached || !slices.Equal(b.launched[0].Args[:3], []string{"--yolo", "--model", "gpt-6.1-sol"}) {
+		t.Errorf("RunInteractive() launched %+v, want codex attached with --yolo and model gpt-6.1-sol", b.launched)
 	}
 }
 

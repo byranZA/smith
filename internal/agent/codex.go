@@ -15,7 +15,7 @@ func (codex) SupportsBuiltinReview() bool { return true }
 // the sandbox, so it asks the operator nothing. Its activity stream, on stderr,
 // is held back unless the run fails; its final message, on stdout, is shown.
 func (c codex) Unattended(prompt string, opts Options) Command {
-	args := append([]string{"exec", "--yolo"}, c.options(opts)...)
+	args := append([]string{"exec"}, c.options(opts)...)
 	return Command{
 		Name:       "codex",
 		Args:       append(args, prompt),
@@ -24,7 +24,7 @@ func (c codex) Unattended(prompt string, opts Options) Command {
 }
 
 // Interactive runs codex's own interface on the operator's terminal with
-// prompt as its first message, leaving approvals to the operator.
+// --yolo and prompt as its first message.
 func (c codex) Interactive(prompt string, opts Options) Command {
 	return Command{
 		Name:     "codex",
@@ -33,11 +33,11 @@ func (c codex) Interactive(prompt string, opts Options) Command {
 	}
 }
 
-// options are codex's flags for the model and effort opts set, in codex's
+// options requests --yolo and sets the model and effort in codex's
 // own terms: the model verbatim, and its model_reasoning_effort setting, whose
 // scale includes smith's.
 func (codex) options(opts Options) []string {
-	args := opts.modelFlags()
+	args := append([]string{"--yolo"}, opts.modelFlags()...)
 	if opts.Effort != "" {
 		args = append(args, "--config", fmt.Sprintf("model_reasoning_effort=%q", opts.Effort))
 	}

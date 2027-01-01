@@ -8,15 +8,18 @@ import (
 	"testing"
 )
 
-func TestLoopRunHelpExplainsUnattendedPermissions(t *testing.T) {
+func TestLoopRunHelpExplainsAgentPermissions(t *testing.T) {
 	t.Parallel()
 	help := strings.Join(strings.Fields(loopRunHelp(t)), " ")
 	for _, want := range []string{
-		"Unattended work and review request maximum permissions even locally",
+		"Interactive work, unattended work and review request maximum permissions even locally",
 		"Claude uses --permission-mode bypassPermissions",
-		"Upgrading smith replaces auto with bypassPermissions, so Claude can take actions it might previously have refused, even on your personal machine.",
+		"Upgrading smith can remove individual command approvals in interactive runs.",
 		"Mandatory CLI and environment restrictions still apply",
-		"Choose an environment where you trust the agent with all your access",
+		"On your personal machine, the agent can reach your files, credentials and other repos.",
+		"On a box it can use passwordless sudo and reach other repos and provisioned secrets.",
+		"Use a dedicated environment with scoped credentials for isolation.",
+		"--interactive lets you steer the work at the terminal.",
 	} {
 		if !strings.Contains(help, want) {
 			t.Errorf("loop run --help = %q, want it to include %q", help, want)

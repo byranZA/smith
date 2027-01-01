@@ -59,9 +59,9 @@ The `branch:` line is the work branch a `loop run` of the issue would use, and `
 
 ## `smith loop run`
 
-**Unattended work and review request maximum permissions** on your machine, in a container you manage and on a box. Running with or without a stack makes no difference. Mandatory restrictions imposed by the CLI and the environment still apply. Choose an environment where you trust the agent with all the access available there. For individual approvals, use [`--interactive`](#--interactive) in a checkout.
+**Interactive work, unattended work and review request maximum permissions** on your machine, in a container you manage and on a box, with or without a stack. Mandatory CLI and environment restrictions still apply. Upgrading smith can remove individual command approvals from [`--interactive`](#--interactive) even on your personal machine.
 
-The task worktree separates Git changes. The agent can still reach files and credentials outside it. On a box, all repos share the smith user's authority, including passwordless sudo and access to provisioned secrets. For isolation, run the whole loop in a dedicated container, VM or machine with scoped credentials. Include the repo's preparation and stack commands in your decision because smith runs them outside the agent.
+The task worktree separates Git changes. On your personal machine the agent can still reach your files, credentials and other repos. On a box it can use passwordless sudo and reach other repos and provisioned secrets. For isolation, run the whole loop in a dedicated container, VM or machine with scoped credentials. Include the repo's preparation and stack commands in your decision because smith runs them outside the agent.
 
 Prints the same settings block as `list`, then works the spec or task unattended until no task is available. As it goes, it writes `smith: handing #N <title> to <agent> on preset <name> in <worktree>` to stderr before each agent run, naming the preset that task runs on, or `on a one-off preset` for one built from `--agent`, and `smith: the agent on #N ended with a failure: …` when one fails. At the end it reports why it stopped, then names the work branch (`work branch: smith/N-<slug>`):
 
@@ -155,7 +155,7 @@ Pushing is on unless the repo file sets `push: false`; `--no-push` turns it off 
 
 ### `--interactive`
 
-Hands the next available task to one agent run attached to your terminal, in the task's worktree like any other run, then stops. The prompt gains a note asking the agent to check its plan with you, ask rather than guess, and show you the result and its attempt report before it commits and closes the task. Its report is posted on the task as for an unattended attempt, under a header saying `interactive run` in place of `attempt N of M`; with no report, nothing is posted and there is a warning. Approvals are the agent's own, so you answer them as you would in any session. The limits play no part. It reports `task #N closed` and exits 0, or `task #N still open` and exits 1. With no task available it runs no agent, prints the same stop report as `run`, and exits 0 only if the spec is complete.
+Hands the next available task to one agent run attached to your terminal, in the task's worktree like any other run, then stops. The prompt gains a note asking the agent to check its plan with you, ask rather than guess, and show you the result and its attempt report before it commits and closes the task. Its report is posted on the task as for an unattended attempt, under a header saying `interactive run` in place of `attempt N of M`; with no report, nothing is posted and there is a warning. The agent is asked to seek your approval before committing and closing. These checkpoints rely on the agent following the prompt. Smith makes one attempt, even if the CLI rejects the requested permissions. The limits play no part. It reports `task #N closed` and exits 0, or `task #N still open` and exits 1. With no task available it runs no agent, prints the same stop report as `run`, and exits 0 only if the spec is complete.
 
 Naming a task meant for a human on its own, `loop run --interactive <task>` pairs you with an agent on it, in the same way: naming it at your terminal is the consent, so there is no extra flag. It runs on the work branch the task would use anyway, its parent spec's or its own, in its task worktree, so a task the loop skipped and handed to you continues in the worktree it left, and loses its `smith:failed` label when handed out. Closed by the agent or by you, it lands and is pushed. Left open, it stays yours: still `ready-for-human`, never labelled `smith:failed` and never commented on. A closed, blocked or unlabelled task is still refused, and on a spec `--interactive` still hands out only its next task meant for an agent.
 
@@ -197,28 +197,28 @@ A box running a different version of smith is handled as for the `session` verbs
 
 An **agent adapter** is smith's built-in knowledge of one coding-agent CLI. The CLI must be on your `PATH`; `run` refuses before starting if it is not.
 
-| agent | unattended run | effort becomes |
-| --- | --- | --- |
-| `agy` (Google Antigravity) | `agy --no-server --dangerously-skip-permissions --print <prompt>` | `--effort` |
-| `claude` | `claude --permission-mode bypassPermissions --print <prompt>` | `--effort` |
-| `codex` | `codex exec --yolo <prompt>` | `--config model_reasoning_effort=…` |
-| `pi` | `pi --print <prompt>` | `--thinking` |
+| agent | interactive run | unattended run | effort becomes |
+| --- | --- | --- | --- |
+| `agy` (Google Antigravity) | `agy --no-server --dangerously-skip-permissions --prompt-interactive <prompt>` | `agy --no-server --dangerously-skip-permissions --print <prompt>` | `--effort` |
+| `claude` | `claude --permission-mode bypassPermissions <prompt>` | `claude --permission-mode bypassPermissions --print <prompt>` | `--effort` |
+| `codex` | `codex --yolo <prompt>` | `codex exec --yolo <prompt>` | `--config model_reasoning_effort=…` |
+| `pi` | `pi <prompt>` | `pi --print <prompt>` | `--thinking` |
 
-Smith passes `bypassPermissions` directly to Claude for every unattended launch, so you need no personal permission settings. Upgrading smith replaces `auto` with `bypassPermissions`, so Claude can take actions it might previously have refused, even on your personal machine. If Claude rejects bypass and exits non-zero, the loop counts an agent failure. Each retry requests the same mode. If every attempt fails this way, the run stops as `agent broken`. A launch that cannot start Claude stops the run immediately without counting an attempt.
+Smith passes `bypassPermissions` directly to Claude for every launch, so you need no personal permission settings. Unattended runs that previously used `auto` now request `bypassPermissions`, so Claude can take actions it might previously have refused. If Claude rejects bypass and exits non-zero on an unattended run, the loop counts an agent failure. Each retry requests the same mode. If every attempt fails this way, the run stops as `agent broken`. A launch that cannot start Claude stops the run immediately without counting an attempt.
 
 The tested Google Antigravity CLI version is **1.6.1**. Smith runs `agy` without checking its version. Install it on the machine running the loop and [sign in on the box](./blueprints.md#the-agents-credential) if you run there. Each invocation uses `--no-server` so commands run with the current worktree's toolchain and smith tools endpoint.
 
-In a local checkout, `smith loop run 42 --agent agy --interactive` opens `agy --no-server --prompt-interactive <prompt>` on your terminal with agy's usual approvals. For unattended work and review, smith streams agy's text output, including progress, and holds stderr. On failure it prints the last 64 KiB of stderr and notes any truncation.
+In a local checkout, `smith loop run 42 --agent agy --interactive` opens `agy --no-server --dangerously-skip-permissions --prompt-interactive <prompt>` on your terminal. For unattended work and review, smith streams agy's text output, including progress, and holds stderr. On failure it prints the last 64 KiB of stderr and notes any truncation.
 
-An unattended `codex` run's activity is held back: you see only its final message unless the run fails, when the last 64 KiB of the activity is printed (with a note if earlier output was cut) before the failure is reported. That holds for someone watching through `smith session attach` too. `--interactive` runs are unchanged. A held run that exits 0 still succeeds if it leaves a background process running, but smith stops reading that process's stderr 3 seconds after the exit, so its next write there can kill it.
+An unattended `codex` run's activity is held back: you see only its final message unless the run fails, when the last 64 KiB of the activity is printed (with a note if earlier output was cut) before the failure is reported. That holds for someone watching through `smith session attach` too. Interactive runs stream activity to your terminal. A held run that exits 0 still succeeds if it leaves a background process running, but smith stops reading that process's stderr 3 seconds after the exit, so its next write there can kill it.
 
-For every agent, the loop waits for the process to exit and then reads the tracker. Process exit means only that the run ended. The task is done only when its issue is closed. Work the agent leaves unfinished, for any reason, leaves the issue open and goes through the usual retries and attempt limits, and a non-zero exit counts as an agent failure. That includes background work the `claude` CLI stops at its own idle limit (10 minutes by default), which smith does not raise or work around. An unattended `claude` run may use background subagents: `claude --print` waits for them before it exits.
+For every agent, the loop waits for the process to exit and then reads the tracker. Process exit means only that the run ended. The task is done only when its issue is closed. For unattended work, an open issue goes through the usual retries and attempt limits, and a non-zero exit counts as an agent failure. That includes background work the `claude` CLI stops at its own idle limit (10 minutes by default), which smith does not raise or work around. An unattended `claude` run may use background subagents: `claude --print` waits for them before it exits.
 
 `run` asks the work role's agent which sign-in it is using, where the loop runs, before handing out a task. When it is an [agent login](./blueprints.md#the-agents-credential) that ends within 10 days, `run` prints a `smith: warning: …` line naming the date and `smith machine auth <box> <agent>`. The warning never stops the run, and a credential in the env, a sign-in that cannot be read, a login that reports no end or an agent that cannot sign in (`pi`) gives none.
 
-> **An unattended run asks you nothing.** For work and review, `agy --dangerously-skip-permissions` lets agy run shell commands and write files without approval. You are responsible for its actions, the access you grant and supervision in production. Use your own individual entitlement and keep OAuth in Google's official CLI. [Google Antigravity terms, sections 4 and 6](https://antigravity.google/terms/)
+> **An unattended run asks you nothing.** In both modes, `agy --dangerously-skip-permissions` lets agy run shell commands and write files without approval. You are responsible for its actions, the access you grant and supervision in production. Use your own individual entitlement and keep OAuth in Google's official CLI. [Google Antigravity terms, sections 4 and 6](https://antigravity.google/terms/)
 
-> `codex exec --yolo` bypasses both its approvals and its sandbox. Pi runs with `--print`.
+> Codex uses `--yolo` to bypass approvals and its sandbox in both modes. Pi uses the permissions of the account running it [without per-tool approvals](https://docs.earendil.com/pi/latest/security).
 
 The model is passed to the agent verbatim. Effort is on smith's own scale (`low`, `medium`, `high`) and each adapter translates it. Left unset, either one is the agent's own default.
 
