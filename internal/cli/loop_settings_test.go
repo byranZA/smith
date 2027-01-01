@@ -10,14 +10,7 @@ import (
 
 func TestLoopRunHelpExplainsUnattendedPermissions(t *testing.T) {
 	t.Parallel()
-	root := newRootCmd()
-	root.SetArgs([]string{"loop", "run", "--help"})
-	var out bytes.Buffer
-	root.SetOut(&out)
-	if err := root.Execute(); err != nil {
-		t.Fatalf("loop run --help: %v", err)
-	}
-	help := strings.Join(strings.Fields(out.String()), " ")
+	help := strings.Join(strings.Fields(loopRunHelp(t)), " ")
 	for _, want := range []string{
 		"Unattended work and review request maximum permissions even locally",
 		"Claude uses --permission-mode bypassPermissions",
@@ -31,8 +24,8 @@ func TestLoopRunHelpExplainsUnattendedPermissions(t *testing.T) {
 	}
 }
 
-func TestLoopRunHelpExplainsWhichAgentGetsTheModelOverride(t *testing.T) {
-	t.Parallel()
+func loopRunHelp(t *testing.T) string {
+	t.Helper()
 	root := newRootCmd()
 	root.SetArgs([]string{"loop", "run", "--help"})
 	var out bytes.Buffer
@@ -40,7 +33,12 @@ func TestLoopRunHelpExplainsWhichAgentGetsTheModelOverride(t *testing.T) {
 	if err := root.Execute(); err != nil {
 		t.Fatalf("loop run --help: %v", err)
 	}
-	description, flags, _ := strings.Cut(out.String(), "Flags:")
+	return out.String()
+}
+
+func TestLoopRunHelpExplainsWhichAgentGetsTheModelOverride(t *testing.T) {
+	t.Parallel()
+	description, flags, _ := strings.Cut(loopRunHelp(t), "Flags:")
 	for _, entry := range []struct {
 		name string
 		got  string
