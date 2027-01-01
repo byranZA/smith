@@ -802,7 +802,7 @@ func TestRepoInitAndTheLoopLeaveAnEjectedPromptByteForByteUnchanged(t *testing.T
 	content := "Our own prompt: work issue **#{{TASK_NUMBER}} carefully.\n\n"
 	path := ejectPrompt(t, w, content)
 
-	if _, stderr, code := runRepoInit(t, rootOf(t, w), rootOf(t, w), t.TempDir(), "--agent", "claude"); code != 0 {
+	if _, stderr, code := runRepoInit(t, rootOf(t, w), rootOf(t, w), t.TempDir()); code != 0 {
 		t.Fatalf("repo init exit %d, stderr %q", code, stderr)
 	}
 	if _, stderr, code := runLoopRun(t, w, "42", "--agent", "claude"); code != 0 {
@@ -834,10 +834,15 @@ func TestLoopRunPushesTheWorkBranchFromTheRepoAfterEachClosedTaskByDefault(t *te
 	t.Parallel()
 	gh := &fakeTracker{issues: map[string]string{"42": specJSON(43, 44), "43": taskJSON(43, "OPEN", "ready-for-agent"), "44": taskJSON(44, "OPEN", "ready-for-agent")}}
 	origin := &fakeOrigin{}
-	w, _ := repoWith(t, gh, &fakeAgent{gh: gh}, "")
+	launcher := &recordingAgent{fakeAgent: fakeAgent{gh: gh}}
+	w := loopWith(t, gh, launcher, opusLoopFile)
 	w.pusher = origin.at
 
-	_, stderr, code := runLoopRun(t, w, "42", "--agent", "claude")
+	stdout, stderr, code := runLoopRun(t, w, "42")
+
+	if len(launcher.commands) != 2 || launcher.commands[0].Name != "claude" || !strings.Contains(stdout, "preset: opus (loop file)") {
+		t.Errorf("loop run without a repo file launched %v, stdout %q, want two tasks on opus", launcher.commands, stdout)
+	}
 
 	push := "smith/42-the-loop from " + rootOf(t, w)
 	if want := []string{push, push}; code != 0 || !slices.Equal(origin.pushed, want) {
@@ -946,9 +951,10 @@ func TestLoopRunPushesNothingWhenPushIsOff(t *testing.T) {
 			gh := &fakeTracker{issues: map[string]string{"42": specJSON(43), "43": taskJSON(43, "OPEN", "ready-for-agent")}}
 			origin := &fakeOrigin{}
 			w, _ := repoWith(t, gh, &fakeAgent{gh: gh}, tc.repoFile)
+			w = withLoopFile(t, w, opusLoopFile)
 			w.pusher = origin.at
 
-			stdout, stderr, code := runLoopRun(t, w, "42", append([]string{"--agent", "claude"}, tc.flags...)...)
+			stdout, stderr, code := runLoopRun(t, w, "42", tc.flags...)
 
 			if code != 0 || len(origin.pushed) != 0 || !strings.Contains(stdout, tc.want) {
 				t.Errorf("exit %d, stdout %q, stderr %q, pushed %q; want 0, no push and %q", code, stdout, stderr, origin.pushed, tc.want)

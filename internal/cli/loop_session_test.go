@@ -367,7 +367,7 @@ func TestLoopRunOnABoxUsesPersonalWorkWithPushFromTheFetchedBase(t *testing.T) {
 	tmux := &tmuxBox{}
 	w, workspace := sessionLoop(t, readySpec(), tmux)
 	upstream := gitStdout(t, filepath.Join(workspace, "smith", "repo.git"), "remote", "get-url", "origin")
-	writeRepoFile(t, upstream, "repo.yaml", "push: false\npresets:\n  codex: {agent: claude}\nroles:\n  work: codex\n")
+	writeRepoFile(t, upstream, "repo.yaml", "push: false\n")
 	runGit(t, upstream, "add", ".smith")
 	runGit(t, upstream, "commit", "-m", "repo file")
 	w = withLoopFile(t, w, opusLoopFile)
@@ -384,7 +384,8 @@ func TestLoopRunOnABoxResumingACheckoutPreflightsWhatTheCheckoutHolds(t *testing
 	tests := []struct {
 		name, file, content, want string
 	}{
-		{"personal work over its repo file", "repo.yaml", "presets: {hard: {agent: claude}}\nroles: {work: hard}\n", "agent codex is not installed"},
+		{"personal work agent", "repo.yaml", "push: false\n", "agent codex is not installed"},
+		{"retired repo settings", "repo.yaml", "presets: {hard: {agent: claude}}\n", "move presets to your loop file ~/.smith/loop.yaml"},
 		{"its loop prompt", "prompt.md", "work {{NOPE}}\n", "unknown placeholder {{NOPE}}"},
 	}
 	for _, tc := range tests {

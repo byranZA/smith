@@ -19,25 +19,22 @@ type workdirResolver func() (string, error)
 func newRepoCmd(resolve homeResolver, git repofile.Runner, workdir workdirResolver, term terminal) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "repo",
-		Short: "Work with the repo file, the loop settings a repo commits",
+		Short: "Work with the repo file, the shared settings a repo commits",
 	}
 	cmd.AddCommand(newRepoInitCmd(resolve, git, workdir, term))
 	return cmd
 }
 
-// newRepoInitCmd builds `smith repo init`, which writes a commented starter
-// repo file at the root of the current git repo unless one is already there:
-// one preset, filled in from the flags, with the work role pointed at it.
+// newRepoInitCmd builds `smith repo init` for the current git repo.
 func newRepoInitCmd(resolve homeResolver, git repofile.Runner, workdir workdirResolver, term terminal) *cobra.Command {
-	var values repofile.Preset
 	cmd := &cobra.Command{
 		Use:         "init",
 		Annotations: verbTraits(false, false, false),
 		Short:       "Scaffold the repo file with a commented starter",
-		Long: `Write a commented starter repo file, .smith/repo.yaml, at the root of the git
-repo smith is run from, unless one is already there. It holds one preset,
-filled in from the flags, with the work role pointed at it. Choose the agent
-with --agent for a new repo file. You can omit it when the file exists.
+		Long: `Write a commented .smith/repo.yaml and a guide for coding agents in
+.smith/README.md at the root of the git repo. Existing files are left alone.
+The repo file covers preparation, stack, triage labels and push.
+Use smith init to set up your personal loop file at ~/.smith/loop.yaml.
 
 It then offers to add a line pointing at the repo guide to the repo's agent
 instruction files, AGENTS.md and CLAUDE.md, naming the files it will touch.
@@ -48,9 +45,8 @@ With nobody at the terminal the question is not asked: the line and the command
 that would add it are printed instead, and --yes adds it.
 
 ` + exits(0, 1),
-		Example: `  smith repo init --agent claude
-  smith repo init --agent codex --effort high`,
-		Args: cobra.NoArgs,
+		Example: "  smith repo init\n  smith repo init --yes",
+		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			home, err := resolve()
 			if err != nil {
@@ -64,7 +60,7 @@ that would add it are printed instead, and --yes adds it.
 			if err != nil {
 				return reportInvalid(cmd, err)
 			}
-			outcomes, err := repofile.Scaffold(repo, values)
+			outcomes, err := repofile.Scaffold(repo)
 			if err != nil {
 				return reportInvalid(cmd, err)
 			}
@@ -74,9 +70,6 @@ that would add it are printed instead, and --yes adds it.
 			return offerPointer(cmd, repo, term)
 		},
 	}
-	cmd.Flags().StringVar(&values.Agent, "agent", "", "the agent of the starter's preset (required for a new repo file)")
-	cmd.Flags().StringVar(&values.Model, "model", "", "the model of the starter's preset")
-	cmd.Flags().StringVar(&values.Effort, "effort", "", "the effort of the starter's preset (low, medium, high)")
 	return cmd
 }
 

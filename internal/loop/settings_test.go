@@ -134,7 +134,7 @@ func TestResolveSettingsTakesEachLabelFromTheRepoFileOverItsDefault(t *testing.T
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, _, err := loop.ResolveRepoSettings(loop.Flags{}, repofile.File{Labels: tt.labels}, loopfile.Limits{})
+			got, _, err := loop.ResolveSettings(loop.Flags{}, repofile.File{Labels: tt.labels}, loopfile.File{})
 			if err != nil {
 				t.Fatalf("ResolveSettings(labels %+v) error = %v", tt.labels, err)
 			}
@@ -150,7 +150,7 @@ func TestResolveSettingsRefusesALabelSharingADefaultsName(t *testing.T) {
 	t.Parallel()
 	file := repofile.File{Labels: repofile.Labels{Human: "ready-for-agent"}}
 
-	_, _, err := loop.ResolveRepoSettings(loop.Flags{}, file, loopfile.Limits{})
+	_, _, err := loop.ResolveSettings(loop.Flags{}, file, loopfile.File{})
 
 	want := `labels.human (repo file) is "ready-for-agent", the name labels.agent (built-in default) has: each label needs a name of its own`
 	if err == nil || err.Error() != want {
@@ -175,7 +175,7 @@ func TestResolveSettingsRefusesALabelNamedForOneOfSmithsOwnMarks(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			_, _, err := loop.ResolveRepoSettings(loop.Flags{}, repofile.File{Labels: tt.labels}, loopfile.Limits{})
+			_, _, err := loop.ResolveSettings(loop.Flags{}, repofile.File{Labels: tt.labels}, loopfile.File{})
 
 			if err == nil || err.Error() != tt.want {
 				t.Errorf("ResolveSettings(labels %+v) error = %v, want %q", tt.labels, err, tt.want)

@@ -88,9 +88,8 @@ var ErrPresetWithAgent = errors.New("--preset cannot be combined with --agent or
 
 // Choice is the preset choice for one run, built by Choose.
 type Choice struct {
-	file   loopfile.File
-	source config.Origin
-	work   Resolved
+	file loopfile.File
+	work Resolved
 	// review is the preset the review role runs on, when the loop file sets it.
 	review    Resolved
 	reviewSet bool
@@ -105,16 +104,6 @@ type Choice struct {
 // smith's scale, a preset flag alongside the agent or model flag, and a work
 // role or preset flag naming a preset the loop file lacks.
 func Choose(file loopfile.File, flags Flags) (Choice, error) {
-	return choose(file, flags, config.FromLoopFile)
-}
-
-// ChooseRepo resolves the presets used by the existing list path.
-func ChooseRepo(file loopfile.File, flags Flags) (Choice, error) {
-	return choose(file, flags, config.FromRepoFile)
-}
-
-// choose resolves both roles from one catalogue with the given origin.
-func choose(file loopfile.File, flags Flags, origin config.Origin) (Choice, error) {
 	if flags.Preset != "" && (flags.Agent != "" || flags.Model != "") {
 		return Choice{}, ErrPresetWithAgent
 	}
@@ -126,7 +115,7 @@ func choose(file loopfile.File, flags Flags, origin config.Origin) (Choice, erro
 	if _, err := agent.ParseEffort(flags.Effort); err != nil {
 		return Choice{}, fmt.Errorf("--effort: %w", err)
 	}
-	choice := Choice{file: file, source: origin}
+	choice := Choice{file: file}
 	work, err := choice.role(loopfile.WorkRole)
 	if err != nil {
 		return Choice{}, err
@@ -147,7 +136,7 @@ func choose(file loopfile.File, flags Flags, origin config.Origin) (Choice, erro
 	}
 	pinned := flags.Preset != "" || flags.Agent != "" || flags.Model != ""
 	if name, ok := file.Roles[loopfile.ReviewRole]; ok {
-		if choice.review, err = choice.named(name, "role "+loopfile.ReviewRole, origin); err != nil {
+		if choice.review, err = choice.named(name, "role "+loopfile.ReviewRole, config.FromLoopFile); err != nil {
 			return Choice{}, err
 		}
 		choice.reviewSet = true
@@ -195,11 +184,7 @@ func (c Choice) usesLabel(task tracker.Task) bool {
 func (c Choice) Task(task tracker.Task) (Resolved, error) {
 	if !c.usesLabel(task) {
 		if c.work.Agent.Value == "" {
-			path := "~/.smith/loop.yaml"
-			if c.source == config.FromRepoFile {
-				path = ".smith/repo.yaml"
-			}
-			return Resolved{}, fmt.Errorf("#%d needs a work agent: set roles.work to a preset in %s or pass --agent <name> or --preset <name>", task.Number, path)
+			return Resolved{}, fmt.Errorf("#%d needs a work agent: set roles.work to a preset in ~/.smith/loop.yaml or pass --agent <name> or --preset <name>", task.Number)
 		}
 		return c.work, nil
 	}
@@ -237,14 +222,14 @@ func (c Choice) role(name string) (Resolved, error) {
 	if !ok {
 		return Resolved{}, nil
 	}
-	return c.named(preset, "role "+name, c.source)
+	return c.named(preset, "role "+name, config.FromLoopFile)
 }
 
 // named resolves a whole preset, reporting the reference that chose it if it is missing.
 func (c Choice) named(name, by string, origin config.Origin) (Resolved, error) {
 	p, ok := c.file.Presets[name]
 	if !ok {
-		return Resolved{}, &UndefinedError{Name: name, By: by, Source: c.source}
+		return Resolved{}, &UndefinedError{Name: name, By: by, Source: config.FromLoopFile}
 	}
 	chosen := func(value string) config.Value { return config.Value{Value: value, Origin: origin} }
 	return Resolved{Name: name, Origin: origin, Agent: chosen(p.Agent), Model: chosen(p.Model), Effort: chosen(p.Effort)}, nil

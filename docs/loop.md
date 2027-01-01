@@ -8,8 +8,7 @@ smith loop run  [<box>] <issue> [--preset <name> | --agent <name> [--model <name
                         [--max-iterations <n>] [--max-attempts <n>] [--interactive] [--no-push] [--no-review] [--stack]
                         [--branch <name>] [--base <branch>] [--repo <name>]
 smith loop prompt [work|review]
-smith repo init --agent <name> [--model <name>] [--effort low|medium|high]
-smith repo init  # when .smith/repo.yaml already exists
+smith repo init [--yes]
 ```
 
 `loop list` and `loop run` work in the repo they are invoked from, which must be a checkout with a working tree, because they read the repo file and prompt from it. Run from a bare clone, either stops, saying the directory is a bare repo. Run the verb from a checkout of that repo instead, or, on a box, use `loop run --repo`, which starts the run in a worktree of its own (see [On a box](#on-a-box---repo)). `loop prompt` reads no repo and runs anywhere. No agent works in your checkout, though: `run` works each task in a worktree of its own, off the work branch (see [The work branch](#the-work-branch)), and leaves the branch you stand on and its uncommitted changes alone. It never commits itself. The prompt asks the agent to commit, so a failed attempt's changes are still in its task worktree for the next attempt. After each task the agent closes, the loop brings its commits onto the work branch and pushes that to `origin` (see [Pushing](#pushing)), so closed work never exists on one machine only.
@@ -251,17 +250,25 @@ labels:
 
 ### Create or update the repo guide
 
-In a checkout without a repo file, run this command to create the repo file and guide. For local runs, choose your agent in the loop file.
+Run this command in a checkout to create the repo file and guide.
 
 ```sh
-smith repo init --agent codex
+smith repo init
 ```
 
-Smith writes a commented `.smith/repo.yaml` and a short guide for coding agents in `.smith/README.md`. Commit both files so a box can read them. The starter names the preset after your agent and sets `roles.work` to that preset. Add `--model` or `--effort` to set either value. Otherwise the agent chooses its own defaults. The commented review example uses the same agent. For Pi, the starter explains why you need a [custom review prompt](#the-review-prompt) instead.
-
-If the repo file already exists, run `smith repo init` without flags to add a missing guide. Smith reports `created <path>` or `left alone <path>` for each file and never overwrites either. A missing agent for a new file, an unknown agent or an invalid starter stops creation before Smith writes anything.
+Smith writes a commented `.smith/repo.yaml` with examples for preparation, stack, triage labels and push, plus a short guide for coding agents in `.smith/README.md`. Commit both files so a box can read them. Smith reports `created <path>` or `left alone <path>` for each file and never overwrites either. Run the same command again to add a missing guide.
 
 Smith then offers to add one line, pointing at the repo guide, to the repo's agent instruction files, with one [y/N] question naming the files it will touch: `AGENTS.md` alone, a `CLAUDE.md` alone (at the root or in `.claude/`), both when the `CLAUDE.md` has no line that is exactly `@AGENTS.md` or `@./AGENTS.md`, and a new `AGENTS.md` when there is none. A file that already mentions `.smith/README.md` is skipped, and when every file is, nothing is asked. Answering no, or running with nobody at the terminal, changes no file and prints the line and `smith repo init --yes`, which adds it; `--yes` answers yes. Outside a git repo it refuses: `must be run inside a git repo`. In a bare clone it refuses too, saying the directory is a bare repo.
+
+### Migrate from repo-owned loop settings
+
+Smith reports each retired key in `.smith/repo.yaml` with its line number. Coordinate the change with the release that introduces the loop file.
+
+1. Before switching versions, each operator should copy the `presets`, `roles` and `limits` they want into `~/.smith/loop.yaml` on their machine. Merge them with any existing choices and check that each `preset:<name>` task label you use has a matching preset. Run `smith init` with the new binary to create a missing loop file.
+2. At release time, finish runs using the old binary. Remove those three blocks from the committed repo file, keeping `prepare`, `stack`, `labels` and `push`. Include the change in the branches and checkouts Smith will read, including worktrees you plan to resume. For Smith’s own repo, the operator makes this change when cutting the release so the installed version can keep running until then.
+3. Switch to the new binary on your machine and boxes. Run `smith machine setup` or launch a relayed loop to sync your loop file before running directly on a box. Check the settings with `smith loop list <issue>` in the migrated checkout.
+
+In scripts, replace `smith repo init --agent codex --model example --effort high` with `smith init --agent codex --model example --effort high` for the operator and `smith repo init` for the project. If your loop file already exists, edit it directly.
 
 ### Settings and validation
 

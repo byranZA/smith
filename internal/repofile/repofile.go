@@ -1,6 +1,5 @@
 // Package repofile reads and scaffolds the repo file, .smith/repo.yaml at a
-// git repo's root: the loop settings committed with the repo so that everyone
-// running the loop on it shares them.
+// git repo's root: the shared project settings for the loop.
 package repofile
 
 import (
@@ -13,7 +12,6 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/byranZA/smith/internal/blueprint"
-	"github.com/byranZA/smith/internal/loopfile"
 	"github.com/byranZA/smith/internal/yamlmap"
 )
 
@@ -23,17 +21,11 @@ const subject = "repo file"
 // File is the repo file's contents. A field left empty or nil is unset, and
 // the loop falls back to its built-in default for it.
 type File struct {
-	// Presets are the named agent settings the repo defines, by name.
-	Presets map[string]Preset `yaml:"presets"`
-	// Roles name the preset each role smith defines runs on, by role.
-	Roles map[string]string `yaml:"roles"`
 	// Push says whether the loop pushes the branch after each task the agent
 	// closes. Nil is unset, which the loop takes as on.
 	Push *bool `yaml:"push"`
 	// Labels name the triage labels the loop reads and writes on the tracker.
 	Labels Labels `yaml:"labels"`
-	// Limits bound the runs of the loop on this repo.
-	Limits Limits `yaml:"-"`
 	// Prepare is the command that prepares a worktree of the repo, run by
 	// sh -c in the worktree under its toolchain. Empty runs none.
 	Prepare string `yaml:"-"`
@@ -41,18 +33,6 @@ type File struct {
 	// down after the run, on a box. The zero Stack declares none.
 	Stack Stack `yaml:"-"`
 }
-
-// Preset is a named agent setting.
-type Preset = loopfile.Preset
-
-// Limits bound unattended runs.
-type Limits = loopfile.Limits
-
-// WorkRole names the role that works tasks.
-const WorkRole = loopfile.WorkRole
-
-// ReviewRole names the role that reviews completed work.
-const ReviewRole = loopfile.ReviewRole
 
 // Labels are the names of the tracker's triage labels. A name left empty is
 // unset, and the loop falls back to its built-in default for it.
@@ -74,8 +54,10 @@ type document struct {
 	Prepare yaml.Node `yaml:"prepare"`
 	// Stack is the node written under stackKey.
 	Stack yaml.Node `yaml:"stack"`
-	// Limits is the node written under limits.
-	Limits yaml.Node `yaml:"limits"`
+	// Retired keys accept any shape so the migration hint takes precedence.
+	Presets yaml.Node `yaml:"presets"`
+	Roles   yaml.Node `yaml:"roles"`
+	Limits  yaml.Node `yaml:"limits"`
 	// Agent, Model and Effort are the retired flat keys, taken as whatever
 	// was written so that their own check reports them.
 	Agent  yaml.Node `yaml:"agent"`
@@ -83,20 +65,16 @@ type document struct {
 	Effort yaml.Node `yaml:"effort"`
 }
 
-// Parse decodes a repo file strictly: any key it does not define, the retired
-// flat agent, model and effort keys, an invalid preset, a role smith does not
-// define or naming no preset, any label set to no name, and a prepare command
-// that is not one non-empty string, and a stack that is not an up and a down command, is refused with its line, in a
-// *blueprint.ValidationError. An empty document is
-// valid and leaves every field unset.
+// Parse reads shared project settings and reports unknown or retired keys and
+// invalid values with their lines in a *blueprint.ValidationError. An empty
+// document leaves every field unset.
 func Parse(data []byte) (File, error) {
 	var doc document
 	if err := blueprint.DecodeStrict(data, subject, &doc); err != nil {
 		return File{}, fmt.Errorf("parse repo file: %w", err)
 	}
 	top := yamlmap.Root(data)
-	limits, findings := loopfile.Validate(top, doc.Presets)
-	if err := validationError(slices.Concat(flatFindings(top), findings, labelFindings(top), prepareFindings(top), stackFindings(top))); err != nil {
+	if err := validationError(slices.Concat(retiredFindings(top), labelFindings(top), prepareFindings(top), stackFindings(top))); err != nil {
 		return File{}, err
 	}
 	f := doc.File
@@ -104,7 +82,6 @@ func Parse(data []byte) (File, error) {
 	if doc.Stack.Kind != 0 {
 		f.Stack = stackOf(yamlmap.Resolve(&doc.Stack))
 	}
-	f.Limits = limits
 	return f, nil
 }
 

@@ -118,3 +118,75 @@ func TestParseReportsInvalidLoopSettings(t *testing.T) {
 		})
 	}
 }
+
+func TestParseRefusesAnInvalidPresetMergedIntoThePresets(t *testing.T) {
+	t.Parallel()
+	data := "presets:\n  <<: {fast: {agent: cursor}}\n  opus: {agent: claude}\nroles:\n  work: opus\n"
+
+	_, err := loopfile.Parse([]byte(data))
+
+	var verr *blueprint.ValidationError
+	if !errors.As(err, &verr) {
+		t.Fatalf("Parse(%q) error = %v, want a *blueprint.ValidationError", data, err)
+	}
+	want := []blueprint.Finding{{Line: 2, Path: "presets.fast.agent", Message: `unknown agent "cursor": known agents are agy, claude, codex, pi`}}
+	if !reflect.DeepEqual(verr.Findings, want) {
+		t.Errorf("Parse(%q) findings = %+v, want %+v", data, verr.Findings, want)
+	}
+}
+
+func TestParseLoadsPresetsAndRolesSetThroughMerges(t *testing.T) {
+	t.Parallel()
+	data := "<<:\n  - presets: &shared\n      opus: {agent: claude, model: opus}\n      plain: {agent: cursor}\n    roles: {work: plain}\n" +
+		"  - roles: {work: missing}\n" +
+		"presets:\n  <<: *shared\n  plain: {agent: codex}\n" +
+		"roles:\n  <<: [{work: opus}, {work: missing}]\n"
+
+	got, err := loopfile.Parse([]byte(data))
+	if err != nil {
+		t.Fatalf("Parse(%q) error = %v", data, err)
+	}
+
+	wantPresets := map[string]loopfile.Preset{
+		"opus":  {Agent: "claude", Model: "opus"},
+		"plain": {Agent: "codex"},
+	}
+	if !reflect.DeepEqual(got.Presets, wantPresets) {
+		t.Errorf("Parse(%q) presets = %+v, want %+v", data, got.Presets, wantPresets)
+	}
+	if want := map[string]string{"work": "opus"}; !reflect.DeepEqual(got.Roles, want) {
+		t.Errorf("Parse(%q) roles = %+v, want %+v", data, got.Roles, want)
+	}
+}
+
+func TestParseRefusesAnInvalidLimitsBlockNamingItsKey(t *testing.T) {
+	t.Parallel()
+	const whole = "agent_runs must be a whole number of at least 1"
+	cases := map[string]struct {
+		data string
+		want blueprint.Finding
+	}{
+		"zero":          {"roles: {}\nlimits:\n  agent_runs: 0\n", blueprint.Finding{Line: 3, Path: "limits.agent_runs", Message: whole}},
+		"negative":      {"roles: {}\nlimits:\n  agent_runs: -3\n", blueprint.Finding{Line: 3, Path: "limits.agent_runs", Message: whole}},
+		"fraction":      {"roles: {}\nlimits:\n  agent_runs: 2.5\n", blueprint.Finding{Line: 3, Path: "limits.agent_runs", Message: whole}},
+		"text":          {"roles: {}\nlimits:\n  agent_runs: many\n", blueprint.Finding{Line: 3, Path: "limits.agent_runs", Message: whole}},
+		"empty":         {"roles: {}\nlimits:\n  agent_runs:\n", blueprint.Finding{Line: 3, Path: "limits.agent_runs", Message: whole}},
+		"unknown key":   {"roles: {}\nlimits:\n  agent_run: 3\n", blueprint.Finding{Line: 3, Path: "limits", Message: `unknown field "agent_run"`}},
+		"not a mapping": {"roles: {}\nlimits: 3\n", blueprint.Finding{Line: 2, Path: "limits", Message: "limits is a mapping, such as agent_runs: 20"}},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := loopfile.Parse([]byte(tc.data))
+
+			var verr *blueprint.ValidationError
+			if !errors.As(err, &verr) {
+				t.Fatalf("Parse(%q) error = %v, want a *blueprint.ValidationError", tc.data, err)
+			}
+			if want := []blueprint.Finding{tc.want}; !reflect.DeepEqual(verr.Findings, want) {
+				t.Errorf("Parse(%q) findings = %+v, want %+v", tc.data, verr.Findings, want)
+			}
+		})
+	}
+}

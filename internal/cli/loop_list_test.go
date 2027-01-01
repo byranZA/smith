@@ -224,7 +224,7 @@ func TestLoopListShowsPersonalLimitsEvenWhenTheRepoFileHasLimits(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			idle := &idleAgent{}
-			w, _ := repoWith(t, threeTaskSpec(), idle, "limits: {agent_runs: 2, task_attempts: 4}\n")
+			w, _ := repoWith(t, threeTaskSpec(), idle, "push: false\n")
 			w = withLoopFile(t, w, tt.file)
 
 			stdout, stderr, code := runLoopListIn(t, w, "42")

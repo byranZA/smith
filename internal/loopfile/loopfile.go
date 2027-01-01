@@ -62,7 +62,7 @@ func Parse(data []byte) (File, error) {
 	if err := blueprint.DecodeStrict(data, "loop file", &doc); err != nil {
 		return File{}, fmt.Errorf("parse loop file: %w", err)
 	}
-	limits, findings := Validate(yamlmap.Root(data), doc.Presets)
+	limits, findings := validate(yamlmap.Root(data), doc.Presets)
 	if len(findings) > 0 {
 		slices.SortStableFunc(findings, func(a, b blueprint.Finding) int { return cmp.Compare(a.Line, b.Line) })
 		return File{}, fmt.Errorf("parse loop file: %w", &blueprint.ValidationError{Subject: "loop file", Findings: findings})
@@ -71,8 +71,8 @@ func Parse(data []byte) (File, error) {
 	return doc.File, nil
 }
 
-// Validate checks a decoded document's presets, roles and limits, returning the limits and any findings.
-func Validate(top *yaml.Node, presets map[string]Preset) (Limits, []blueprint.Finding) {
+// validate checks a decoded document's presets, roles and limits, returning the limits and any findings.
+func validate(top *yaml.Node, presets map[string]Preset) (Limits, []blueprint.Finding) {
 	if top == nil {
 		return Limits{}, nil
 	}

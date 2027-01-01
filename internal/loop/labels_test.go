@@ -25,7 +25,7 @@ func (f *fakeLabels) Labels(context.Context) ([]string, error) {
 
 func settingsWith(t *testing.T, labels repofile.Labels) loop.Settings {
 	t.Helper()
-	s, _, err := loop.ResolveRepoSettings(loop.Flags{}, repofile.File{Labels: labels}, loopfile.Limits{})
+	s, _, err := loop.ResolveSettings(loop.Flags{}, repofile.File{Labels: labels}, loopfile.File{})
 	if err != nil {
 		t.Fatalf("ResolveSettings(labels %+v) error = %v", labels, err)
 	}

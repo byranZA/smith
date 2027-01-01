@@ -26,11 +26,11 @@ func TestLoadWithNoRepoFileSetsNothing(t *testing.T) {
 func TestLoadReadsTheRepoFile(t *testing.T) {
 	t.Parallel()
 	repo := locate(t, t.TempDir())
-	writeRepoFile(t, repo, "presets:\n  codex: {agent: codex, model: opus}\n")
+	writeRepoFile(t, repo, "prepare: make\n")
 
 	got, err := repofile.Load(repo)
 
-	want := repofile.File{Presets: map[string]repofile.Preset{"codex": {Agent: "codex", Model: "opus"}}}
+	want := repofile.File{Prepare: "make"}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("Load(%q) = %+v, %v; want %+v", repo.Path(), got, err, want)
 	}

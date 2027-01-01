@@ -172,7 +172,7 @@ func TestLoopRunWithBlankStarterRequiresAWorkChoiceForTheTask(t *testing.T) {
 	t.Parallel()
 	gh := readySpec()
 	launcher := &recordingAgent{fakeAgent: fakeAgent{gh: gh}}
-	w, _ := repoWith(t, gh, launcher, opusLoopFile)
+	w, _ := repoWith(t, gh, launcher, "push: false\n")
 	starter, err := loopfile.Starter(loopfile.Preset{})
 	if err != nil {
 		t.Fatal(err)
@@ -207,7 +207,7 @@ func TestLoopRunWithWorkAloneFinishesWithoutReview(t *testing.T) {
 	t.Parallel()
 	gh := readySpec()
 	launcher := &recordingAgent{fakeAgent: fakeAgent{gh: gh}}
-	w, _ := repoWith(t, gh, launcher, opusLoopFile+"  review: codex\n")
+	w, _ := repoWith(t, gh, launcher, "push: false\n")
 	w = withLoopFile(t, w, opusLoopFile)
 
 	_, stderr, code := runLoopRun(t, w, "42")

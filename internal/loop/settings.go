@@ -70,23 +70,9 @@ func ResolveSettings(flags Flags, file repofile.File, personal loopfile.File) (S
 	if err != nil {
 		return Settings{}, preset.Choice{}, fmt.Errorf("choose the preset: %w", err)
 	}
-	return resolveSettings(flags, file, choice, personal.Limits)
-}
-
-// ResolveRepoSettings resolves the settings for list with the operator’s limits.
-func ResolveRepoSettings(flags Flags, file repofile.File, limits loopfile.Limits) (Settings, preset.Choice, error) {
-	choice, err := preset.ChooseRepo(loopfile.File{Presets: file.Presets, Roles: file.Roles}, flags.Preset)
-	if err != nil {
-		return Settings{}, preset.Choice{}, fmt.Errorf("choose the preset: %w", err)
-	}
-	return resolveSettings(flags, file, choice, limits)
-}
-
-// resolveSettings applies flags over personal and shared settings and built-in defaults.
-func resolveSettings(flags Flags, file repofile.File, choice preset.Choice, limits loopfile.Limits) (Settings, preset.Choice, error) {
 	defaults := tracker.DefaultLabels()
-	maxIterations, capOrigin := resolveCap(flags.MaxIterations, limits.AgentRuns)
-	maxAttempts, attemptsOrigin := resolveAttempts(flags.MaxAttempts, limits.TaskAttempts)
+	maxIterations, capOrigin := resolveCap(flags.MaxIterations, personal.Limits.AgentRuns)
+	maxAttempts, attemptsOrigin := resolveAttempts(flags.MaxAttempts, personal.Limits.TaskAttempts)
 	s := Settings{
 		Preset:        choice.Work(),
 		NoReview:      flags.NoReview,

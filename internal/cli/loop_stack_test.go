@@ -14,8 +14,10 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/byranZA/smith/internal/connection"
 	"github.com/byranZA/smith/internal/hint"
 	"github.com/byranZA/smith/internal/loop"
+	"github.com/byranZA/smith/internal/prepare"
 	"github.com/byranZA/smith/internal/repofile"
 	"github.com/byranZA/smith/internal/stack"
 	"github.com/byranZA/smith/internal/staging"
@@ -150,18 +152,28 @@ func TestLoopListOffABoxWithStackShowsTheStackOn(t *testing.T) {
 	}
 }
 
-func TestLoopRunOffABoxWithStackBringsTheStackUpAndDown(t *testing.T) {
+func TestLoopRunWithPersonalWorkUsesTheProjectsPreparationAndStack(t *testing.T) {
 	t.Parallel()
-	gh := &fakeTracker{issues: map[string]string{"80": taskJSON(80, "OPEN", "ready-for-agent")}}
-	w, _ := repoWith(t, gh, &fakeAgent{gh: gh}, stackFile)
+	gh := &fakeTracker{issues: map[string]string{"80": taskJSON(80, "OPEN", "go")}, labels: []string{"go", "stop", "epic"}}
+	const project = configuredLabels + stackFile + "prepare: touch prepared\npush: false\n"
+	launcher := &recordingAgent{fakeAgent: fakeAgent{gh: gh}}
+	w, _ := repoWith(t, gh, launcher, project)
+	w = withLoopFile(t, w, opusLoopFile)
 	w.box = offABox
+	w.preparer = prepare.Preparer{Command: connection.System()}
 	run := &recordingCommander{}
-	realStackOn(t, &w, stackFile, run)
+	realStackOn(t, &w, project, run)
 
-	stdout, stderr, code := runLoopRun(t, w, "80", "--agent", "claude", "--stack")
+	stdout, stderr, code := runLoopRun(t, w, "80", "--stack")
 
-	if code != 0 || !slices.Equal(run.ran(), []string{"stack up", "stack down"}) || !strings.Contains(stdout, "stack:  on (repo file)\n") {
-		t.Errorf("exit %d, ran %v, stdout %q, stderr %q; want 0, one up, one down and the stack line", code, run.ran(), stdout, stderr)
+	if code != 0 || len(launcher.commands) != 1 || launcher.commands[0].Name != "claude" {
+		t.Fatalf("loop run exited %d, stdout %q, stderr %q, launches %v, want one Claude task labelled go", code, stdout, stderr, launcher.commands)
+	}
+	if _, err := os.Stat(filepath.Join(launcher.commands[0].Dir, "prepared")); err != nil {
+		t.Errorf("loop run prepare marker = %v, want prepare to run in the task worktree", err)
+	}
+	if !slices.Equal(run.ran(), []string{"stack up", "stack down"}) || !strings.Contains(stdout, "stack:  on (repo file)\n") {
+		t.Errorf("loop run ran %v, stdout %q, want one up, one down and the stack line", run.ran(), stdout)
 	}
 }
 

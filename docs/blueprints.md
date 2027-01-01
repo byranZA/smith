@@ -387,7 +387,7 @@ Both vendors recommend API keys for automation: see [Anthropic's legal and compl
 
 - **A placed codex `auth.json` uses `mode: once`** because codex rewrites the file when it refreshes its token, and `converge` would overwrite that with your stale copy. The cost: setup never replaces the file, so to change it, delete it on the box and run `machine setup` again.
 - **Never place your own machine's login.** A login made for one machine and copied to another is likely to stop working at its first refresh; make the file for the box alone.
-- **A model belongs to its agent.** The repo file names each agent with its model in a [preset](./loop.md#presets-and-roles), and `--agent codex` builds a one-off preset that takes no model from the repo file, so a claude model never reaches codex.
+- **A model belongs to its agent.** Your loop file names each agent with its model in a [preset](./loop.md#presets-and-roles), and `--agent codex` builds a one-off preset that takes no model from the loop file, so a claude model never reaches codex.
 - **Codex ignores `OPENAI_API_KEY`.** Only `CODEX_API_KEY`, with env-key loading on, overrides a stored login, so an `OPENAI_API_KEY` in box `env` does nothing for codex. [OpenAI's CI/CD auth guide](https://learn.chatgpt.com/docs/auth/ci-cd-auth.md) covers the setting.
 - Other adapters, such as `pi`, read their own credential; declare it the same way.
 - smith checks no agent credential. A bad one first shows up when the loop's first agent fails, and the stop report then names `smith machine auth <box> <agent>` if the cause is a sign-in problem.

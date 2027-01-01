@@ -370,7 +370,7 @@ func TestLoopRunNoReviewSkipsTheReviewAndSaysSo(t *testing.T) {
 
 func TestLoopRunNoReviewIsRefusedWithInteractiveBeforeAnythingIsRead(t *testing.T) {
 	gh := &fakeTracker{issues: map[string]string{"42": specJSON(43), "43": taskJSON(43, "OPEN", "ready-for-agent")}}
-	w, _ := repoWith(t, gh, &idleAgent{}, opusLoopFile)
+	w, _ := repoWith(t, gh, &idleAgent{}, "push: false\n")
 
 	_, stderr, code := runLoopRun(t, w, "42", "--no-review", "--interactive")
 
