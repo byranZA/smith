@@ -58,6 +58,8 @@ smith machine status dev
 
 Choose the agent for the starter preset with `--agent` when you run `smith repo init`. The `work` role uses that preset. Both `--model` and `--effort` are optional.
 
+Unattended work and review request maximum permissions even locally. Claude uses `--permission-mode bypassPermissions`. Mandatory CLI and environment restrictions still apply. Before starting a run, check that the operator trusts the agent with the whole environment, including other repos and credentials. A task worktree offers no isolation. Use `--interactive` in a checkout for supervised work.
+
 For example, to use Codex, run the first command below in a checkout of the repo. Commit the repo file and the repo guide, then check what the loop would do before starting it.
 
 ```sh

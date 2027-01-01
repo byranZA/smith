@@ -120,7 +120,7 @@ func TestAgySelectionAcrossWorkAndReview(t *testing.T) {
 		{
 			"task alone uses agy", preset.Flags{}, "agy",
 			[]string{"agy", "--no-server", "--dangerously-skip-permissions", "--model", "example-model", "--effort", "medium", "--print"},
-			[]string{"claude", "--permission-mode", "auto", "--model", "opus", "--print"},
+			[]string{"claude", "--permission-mode", "bypassPermissions", "--model", "opus", "--print"},
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

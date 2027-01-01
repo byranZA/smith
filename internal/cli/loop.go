@@ -423,6 +423,15 @@ with it. --interactive hands the next task alone to an agent attached to this
 terminal. Run here in the foreground, it exits 0 only when the execution is
 complete, or the interactive run's task was closed.
 
+Unattended work and review request maximum permissions even locally, with or
+without a stack, in a container or on a box. Claude uses --permission-mode
+bypassPermissions. Upgrading smith replaces auto with bypassPermissions, so
+Claude can take actions it might previously have refused, even on your
+personal machine. Mandatory CLI and environment restrictions still apply.
+Choose an environment where you trust the agent with all your access, including
+credentials and other repos. A worktree offers no isolation. Use --interactive
+to supervise a task with the agent's usual approvals.
+
 Choose an agent with --agent or a repo preset with --preset. Otherwise each
 task uses its preset:<name> label, then roles.work in .smith/repo.yaml.
 --agent and --preset pin work and any configured review to one preset.

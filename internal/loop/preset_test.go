@@ -60,7 +60,7 @@ func TestRunHandsEachTaskToItsOwnPreset(t *testing.T) {
 	}
 
 	want := [][]string{
-		{"claude", "--permission-mode", "auto", "--model", "opus", "--print", "43"},
+		{"claude", "--permission-mode", "bypassPermissions", "--model", "opus", "--print", "43"},
 		{"codex", "exec", "--yolo", "--model", "gpt-6.1-sol", "44"},
 		{"agy", "--no-server", "--dangerously-skip-permissions", "--model", "example-model", "--effort", "medium", "--print", "45"},
 	}
@@ -130,7 +130,7 @@ func TestRunWithTheEffortFlagKeepsEachTasksPreset(t *testing.T) {
 	}
 
 	want := [][]string{
-		{"claude", "--permission-mode", "auto", "--model", "opus", "--effort", "low", "--print", "43"},
+		{"claude", "--permission-mode", "bypassPermissions", "--model", "opus", "--effort", "low", "--print", "43"},
 		{"codex", "exec", "--yolo", "--model", "gpt-6.1-sol", "--config", `model_reasoning_effort="low"`, "44"},
 	}
 	if got := launches(b); !slices.EqualFunc(got, want, slices.Equal) {
@@ -172,7 +172,7 @@ func TestRunPassesOverAClosedTasksPresetLabel(t *testing.T) {
 		t.Fatalf("Run() error = %v", err)
 	}
 
-	want := [][]string{{"claude", "--permission-mode", "auto", "--model", "opus", "--print", "44"}}
+	want := [][]string{{"claude", "--permission-mode", "bypassPermissions", "--model", "opus", "--print", "44"}}
 	if got := launches(b); !slices.EqualFunc(got, want, slices.Equal) {
 		t.Errorf("Run() launched %q, want %q", got, want)
 	}

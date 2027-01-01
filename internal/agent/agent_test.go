@@ -7,7 +7,8 @@ import (
 	"testing"
 )
 
-func TestClaudeRunsHeadlessWithNoApprovalPrompts(t *testing.T) {
+func TestClaudeRequestsMaximumPermissionsUnattended(t *testing.T) {
+	t.Parallel()
 	adapter, err := Lookup("claude")
 	if err != nil {
 		t.Fatalf("Lookup(claude) error = %v", err)
@@ -17,7 +18,7 @@ func TestClaudeRunsHeadlessWithNoApprovalPrompts(t *testing.T) {
 
 	want := Command{
 		Name: "claude",
-		Args: []string{"--permission-mode", "auto", "--print", "do #43"},
+		Args: []string{"--permission-mode", "bypassPermissions", "--print", "do #43"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Unattended() = %+v, want %+v", got, want)
@@ -43,10 +44,10 @@ func TestClaudeIsGivenTheModelVerbatimAndItsOwnEffort(t *testing.T) {
 		opts Options
 		want []string
 	}{
-		{"model only", Options{Model: "claude-opus-5-5[1m]"}, []string{"--permission-mode", "auto", "--model", "claude-opus-5-5[1m]", "--print", "do #43"}},
-		{"low effort", Options{Effort: Low}, []string{"--permission-mode", "auto", "--effort", "low", "--print", "do #43"}},
-		{"medium effort", Options{Effort: Medium}, []string{"--permission-mode", "auto", "--effort", "medium", "--print", "do #43"}},
-		{"model and high effort", Options{Model: "opus", Effort: High}, []string{"--permission-mode", "auto", "--model", "opus", "--effort", "high", "--print", "do #43"}},
+		{"model only", Options{Model: "claude-opus-5-5[1m]"}, []string{"--permission-mode", "bypassPermissions", "--model", "claude-opus-5-5[1m]", "--print", "do #43"}},
+		{"low effort", Options{Effort: Low}, []string{"--permission-mode", "bypassPermissions", "--effort", "low", "--print", "do #43"}},
+		{"medium effort", Options{Effort: Medium}, []string{"--permission-mode", "bypassPermissions", "--effort", "medium", "--print", "do #43"}},
+		{"model and high effort", Options{Model: "opus", Effort: High}, []string{"--permission-mode", "bypassPermissions", "--model", "opus", "--effort", "high", "--print", "do #43"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

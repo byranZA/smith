@@ -40,11 +40,38 @@ func (s *scripted) Launch(ctx context.Context, cmd agent.Command) error {
 	return exit
 }
 
+func TestRunRequestsMaximumClaudePermissionsOnEveryLaunch(t *testing.T) {
+	t.Parallel()
+	attempt := []string{"claude", "--permission-mode", "bypassPermissions", "--print", "43"}
+	tests := []struct {
+		name  string
+		exits []error
+		want  [][]string
+	}{
+		{"retry after non-zero exit", []error{errExit, errExit}, [][]string{attempt, attempt}},
+		{"missing executable", []error{errNotStarted}, [][]string{attempt}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			b := &board{tasks: []tracker.Task{agentTask(43)}, leaveOpen: []int{43}}
+			l := loopOn(t, b, &scripted{board: b, exits: tt.exits})
+
+			if _, err := l.Run(t.Context(), 42); err != nil {
+				t.Fatalf("Run(42) error = %v", err)
+			}
+			if got := launches(b); !slices.EqualFunc(got, tt.want, slices.Equal) {
+				t.Errorf("Run(42) launched %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestRunStopsAsAgentBrokenWhenEveryAttemptAtATaskIsAnAgentFailure(t *testing.T) {
 	t.Parallel()
 	b := &board{tasks: []tracker.Task{agentTask(43), agentTask(44)}, leaveOpen: []int{43, 44}}
 	r := &recorder{}
-	l := loopOn(t, b, failing{board: b})
+	l := loopOn(t, b, &scripted{board: b, exits: []error{errExit, errExit}})
 	l.Recorder = r
 
 	if _, err := l.Run(t.Context(), 42); err != nil {
