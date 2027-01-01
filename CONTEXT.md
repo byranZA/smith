@@ -492,12 +492,16 @@ _Avoid_: local (a local environment can be dedicated).
 A loop run that requires no operator input during work or review. An agent can refuse an action and the run can still be unattended.
 _Avoid_: bypass (a permission mode).
 
+**Interactive run**:
+A loop run in which the operator pairs with an agent at the terminal on one task. The operator steers the work and settles open decisions while the agent carries out the task.
+_Avoid_: interactive session (a session can also host an unattended run).
+
 **Permission mode**:
 How an agent CLI decides which actions to allow. In an unattended run, auto mode can refuse an action on the operator's behalf, while bypass asks the CLI to lift the checks it allows the operator to disable.
 _Avoid_: attach mode (how the operator connects to a session).
 
 **Agent adapter**:
-smith's built-in knowledge of one coding-agent CLI (`claude`, `codex`, `pi` or `agy` for Google Antigravity). It knows how to run the CLI unattended or attached to a terminal, how to pass it a model and an effort, and whether it can run the built-in **review prompt**. Unlike the provider adapter it is **code, not data**, because there are only a few agent CLIs and what separates them is behaviour, not configuration. Configuration names an adapter and never describes one. For unattended work and review the adapter requests the maximum permissions the CLI supports wherever the loop runs. smith has no permission setting ([ADR-0033](./docs/adr/0033-unattended-agents-request-maximum-permissions.md)).
+smith's built-in knowledge of one coding-agent CLI (`claude`, `codex`, `pi` or `agy` for Google Antigravity). It knows how to run the CLI unattended or attached to a terminal, how to pass it a model and an effort, and whether it can run the built-in **review prompt**. Unlike the provider adapter it is **code, not data**, because there are only a few agent CLIs and what separates them is behaviour, not configuration. Configuration names an adapter and never describes one. For interactive work, unattended work and review the adapter requests the maximum permissions the CLI supports wherever the loop runs. smith has no permission setting ([ADR-0033](./docs/adr/0033-unattended-agents-request-maximum-permissions.md)).
 _Avoid_: backend, provider (reserved for the provider adapter), agent plugin.
 
 **Agent login**:
