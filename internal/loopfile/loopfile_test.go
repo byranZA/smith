@@ -147,15 +147,15 @@ func TestParseLoadsPresetsAndRolesSetThroughMerges(t *testing.T) {
 		t.Fatalf("Parse(%q) error = %v", data, err)
 	}
 
-	wantPresets := map[string]loopfile.Preset{
-		"opus":  {Agent: "claude", Model: "opus"},
-		"plain": {Agent: "codex"},
+	want := loopfile.File{
+		Presets: map[string]loopfile.Preset{
+			"opus":  {Agent: "claude", Model: "opus"},
+			"plain": {Agent: "codex"},
+		},
+		Roles: map[string]string{"work": "opus"},
 	}
-	if !reflect.DeepEqual(got.Presets, wantPresets) {
-		t.Errorf("Parse(%q) presets = %+v, want %+v", data, got.Presets, wantPresets)
-	}
-	if want := map[string]string{"work": "opus"}; !reflect.DeepEqual(got.Roles, want) {
-		t.Errorf("Parse(%q) roles = %+v, want %+v", data, got.Roles, want)
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("Parse(%q) = %+v, want %+v", data, got, want)
 	}
 }
 
