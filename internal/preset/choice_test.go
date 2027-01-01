@@ -155,6 +155,15 @@ func TestChooseRefusesAnEffortFlagOffTheScale(t *testing.T) {
 	}
 }
 
+func TestUndefinedErrorNamesTheLoopFile(t *testing.T) {
+	t.Parallel()
+	err := &preset.UndefinedError{Name: "missing", By: "--preset"}
+	const want = `--preset names preset "missing", which the loop file does not define`
+	if got := err.Error(); got != want {
+		t.Errorf("UndefinedError(%+v).Error() = %q, want %q", *err, got, want)
+	}
+}
+
 func TestChooseRefusesAWorkRoleNamingAnUndefinedPreset(t *testing.T) {
 	t.Parallel()
 	file := loopfile.File{Presets: loopFile.Presets, Roles: map[string]string{"work": "missing"}}
@@ -162,7 +171,7 @@ func TestChooseRefusesAWorkRoleNamingAnUndefinedPreset(t *testing.T) {
 	_, err := preset.Choose(file, preset.Flags{})
 
 	var undefined *preset.UndefinedError
-	if !errors.As(err, &undefined) || *undefined != (preset.UndefinedError{Name: "missing", Source: config.FromLoopFile, By: "role work"}) {
+	if !errors.As(err, &undefined) || *undefined != (preset.UndefinedError{Name: "missing", By: "role work"}) {
 		t.Errorf("Choose(%+v, no flags) error = %v, want the role work naming undefined preset missing", file, err)
 	}
 }
@@ -174,7 +183,7 @@ func TestChooseRefusesAPresetFlagNamingAnUndefinedPreset(t *testing.T) {
 	_, err := preset.Choose(loopFile, flags)
 
 	var undefined *preset.UndefinedError
-	if !errors.As(err, &undefined) || *undefined != (preset.UndefinedError{Name: "missing", Source: config.FromLoopFile, By: "--preset"}) {
+	if !errors.As(err, &undefined) || *undefined != (preset.UndefinedError{Name: "missing", By: "--preset"}) {
 		t.Errorf("Choose(loop file, %+v) error = %v, want --preset naming undefined preset missing", flags, err)
 	}
 }
@@ -272,7 +281,7 @@ func TestChoiceTaskRefusesALabelNamingAnUndefinedPreset(t *testing.T) {
 	_, err = choice.Task(task)
 
 	var undefined *preset.UndefinedError
-	if !errors.As(err, &undefined) || *undefined != (preset.UndefinedError{Name: "missing", Source: config.FromLoopFile, By: "#3's label preset:missing"}) {
+	if !errors.As(err, &undefined) || *undefined != (preset.UndefinedError{Name: "missing", By: "#3's label preset:missing"}) {
 		t.Errorf("Task(%+v) error = %v, want #3's label naming undefined preset missing", task, err)
 	}
 }
@@ -307,7 +316,7 @@ func TestChoiceCheckRefusesAnOpenTaskWhosePresetDoesNotResolve(t *testing.T) {
 	err = choice.Check(execution)
 
 	var undefined *preset.UndefinedError
-	if !errors.As(err, &undefined) || *undefined != (preset.UndefinedError{Name: "missing", Source: config.FromLoopFile, By: "#3's label preset:missing"}) {
+	if !errors.As(err, &undefined) || *undefined != (preset.UndefinedError{Name: "missing", By: "#3's label preset:missing"}) {
 		t.Errorf("Check(%+v) error = %v, want #3's label naming undefined preset missing", execution, err)
 	}
 }

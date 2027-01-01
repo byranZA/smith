@@ -48,19 +48,17 @@ func (r Resolved) Options() agent.Options {
 	return agent.Options{Model: r.Model.Value, Effort: agent.Effort(r.Effort.Value)}
 }
 
-// UndefinedError reports a reference to a preset missing from the selected catalogue.
+// UndefinedError reports a reference to a preset missing from the loop file.
 type UndefinedError struct {
 	// Name is the preset named.
 	Name string
 	// By is what named it, such as "role work".
 	By string
-	// Source identifies the file that should define the preset.
-	Source config.Origin
 }
 
 // Error implements error.
 func (e *UndefinedError) Error() string {
-	return fmt.Sprintf("%s names preset %q, which the %s does not define", e.By, e.Name, e.Source)
+	return fmt.Sprintf("%s names preset %q, which the loop file does not define", e.By, e.Name)
 }
 
 // LabelsError reports a task carrying more than one preset: label, since a
@@ -229,7 +227,7 @@ func (c Choice) role(name string) (Resolved, error) {
 func (c Choice) named(name, by string, origin config.Origin) (Resolved, error) {
 	p, ok := c.file.Presets[name]
 	if !ok {
-		return Resolved{}, &UndefinedError{Name: name, By: by, Source: config.FromLoopFile}
+		return Resolved{}, &UndefinedError{Name: name, By: by}
 	}
 	chosen := func(value string) config.Value { return config.Value{Value: value, Origin: origin} }
 	return Resolved{Name: name, Origin: origin, Agent: chosen(p.Agent), Model: chosen(p.Model), Effort: chosen(p.Effort)}, nil

@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/byranZA/smith/internal/config"
 	"github.com/byranZA/smith/internal/loop"
 	"github.com/byranZA/smith/internal/loopfile"
 	"github.com/byranZA/smith/internal/preset"
@@ -146,7 +145,7 @@ func TestRunStopsBeforeAnyAgentOnATaskNamingAnUndefinedPreset(t *testing.T) {
 	_, err := loopWith(t, b, preset.Flags{}).Run(t.Context(), 42)
 
 	var undefined *preset.UndefinedError
-	if !errors.As(err, &undefined) || *undefined != (preset.UndefinedError{Name: "missing", Source: config.FromLoopFile, By: "#45's label preset:missing"}) || len(b.launched) != 0 {
+	if !errors.As(err, &undefined) || *undefined != (preset.UndefinedError{Name: "missing", By: "#45's label preset:missing"}) || len(b.launched) != 0 {
 		t.Errorf("Run() = %v, launched %v; want #45's undefined preset missing refused with no agent launched", err, b.launched)
 	}
 }
