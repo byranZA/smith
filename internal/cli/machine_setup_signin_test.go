@@ -18,17 +18,17 @@ const agentsBothOut = `[{"name":"claude","method":"none"},{"name":"codex","metho
 // runSetupSigningIn runs `machine setup` for a box answering with the given agent status, on a terminal or not.
 func runSetupSigningIn(t *testing.T, attended bool, agentStatus string) (stdout, stderr string, box *setupSSH, code int) {
 	t.Helper()
-	return runSetupSigningInBox(t, attended, &setupSSH{agentStatus: agentStatus})
+	return runSetupSigningInBox(t, &scriptedTerminal{attended: attended}, &setupSSH{agentStatus: agentStatus})
 }
 
 // runSetupSigningInBox is runSetupSigningIn against a box the test has shaped.
-func runSetupSigningInBox(t *testing.T, attended bool, box *setupSSH) (stdout, stderr string, _ *setupSSH, code int) {
+func runSetupSigningInBox(t *testing.T, term terminal, box *setupSSH) (stdout, stderr string, _ *setupSSH, code int) {
 	t.Helper()
 	dir := t.TempDir()
 	cmd := newSetupCmd(
 		func() (config.Home, error) { return config.NewHome(dir), nil },
 		box,
-		setupSignIn{term: &scriptedTerminal{attended: attended}},
+		setupSignIn{term: term},
 		provider.SystemClock(),
 	)
 	var out, errBuf bytes.Buffer
@@ -38,6 +38,30 @@ func runSetupSigningInBox(t *testing.T, attended bool, box *setupSSH) (stdout, s
 	cmd.SetArgs([]string{"--smith-version", "0.2.0", "--name", "dev", "root@203.0.113.10"})
 	code = codeFromError(cmd.Execute())
 	return out.String(), errBuf.String(), box, code
+}
+
+func TestSetupWarnsOfUnattendedAgentAuthorityWithoutPrompting(t *testing.T) {
+	t.Parallel()
+	const want = "warning: unattended agents request maximum permissions. They can use passwordless sudo and reach other repos and provisioned secrets on the box.\n"
+	for _, tt := range []struct {
+		name     string
+		attended bool
+		status   string
+	}{
+		{"terminal with login offer", true, agentsBothOut},
+		{"terminal without login offer", true, "[]"},
+		{"no terminal", false, agentsBothOut},
+		{"no terminal or login agent", false, "[]"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			term := &scriptedTerminal{attended: tt.attended}
+			_, stderr, _, code := runSetupSigningInBox(t, term, &setupSSH{agentStatus: tt.status})
+			if code != 0 || term.asked || strings.Count(stderr, want) != 1 {
+				t.Errorf("setup exit = %d, prompt = %q, stderr = %q, want exit 0, no prompt and one %q", code, term.question, stderr, want)
+			}
+		})
+	}
 }
 
 func TestSetupOnATerminalHandsItToTheBoxOfferWhenAnAgentIsNotSignedIn(t *testing.T) {
@@ -267,7 +291,8 @@ func TestSetupWithATargetStillListsSignInsOverTheReachedAddress(t *testing.T) {
 }
 
 func TestSetupStillSucceedsAndNamesTheAuthCommandWhenTheOfferEndsEarly(t *testing.T) {
-	stdout, stderr, box, code := runSetupSigningInBox(t, true, &setupSSH{agentStatus: agentsBothOut, loginErr: errors.New("connection dropped")})
+	ssh := &setupSSH{agentStatus: agentsBothOut, loginErr: errors.New("connection dropped")}
+	stdout, stderr, box, code := runSetupSigningInBox(t, &scriptedTerminal{attended: true}, ssh)
 
 	if code != 0 {
 		t.Fatalf("exit = %d, want 0 (stderr: %s)", code, stderr)

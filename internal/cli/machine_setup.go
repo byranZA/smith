@@ -556,6 +556,9 @@ func concludeSetup(ctx context.Context, exec connection.Exec, home config.Home, 
 	if _, err := fmt.Fprint(stdout, registeredReport(c.names, target, moved)); err != nil {
 		return fmt.Errorf("write registration: %w", err)
 	}
+	if _, err := fmt.Fprintln(stderr, "warning: unattended agents request maximum permissions. They can use passwordless sudo and reach other repos and provisioned secrets on the box."); err != nil {
+		return fmt.Errorf("write agent authority warning: %w", err)
+	}
 	return offerSetupSignIn(ctx, exec, signIn, clock, name, reachedTarget(c), stdout, stderr)
 }
 
