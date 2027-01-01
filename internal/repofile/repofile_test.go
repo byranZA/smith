@@ -59,9 +59,11 @@ func TestParseRefusesAnUnknownLabelKeyNamingItsLine(t *testing.T) {
 func TestParseRefusesAnEmptyLabelNamingItsLine(t *testing.T) {
 	t.Parallel()
 	for name, data := range map[string]string{
-		"quoted empty": "labels:\n  spec: epic\n  agent: \"\"\n",
-		"no value":     "labels:\n  spec: epic\n  agent:\n",
-		"null":         "labels:\n  spec: epic\n  agent: ~\n",
+		"quoted empty":        "labels:\n  spec: epic\n  agent: \"\"\n",
+		"no value":            "labels:\n  spec: epic\n  agent:\n",
+		"null":                "labels:\n  spec: epic\n  agent: ~\n",
+		"merged labels block": "<<:\n  labels:\n    agent: ~\n",
+		"merged label":        "labels:\n  <<:\n    agent: ~\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

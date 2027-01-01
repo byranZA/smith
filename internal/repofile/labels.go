@@ -20,14 +20,14 @@ func labelFindings(top *yaml.Node) []blueprint.Finding {
 	if top == nil {
 		return nil
 	}
-	labels := mappingValue(top, labelsKey)
+	_, labels := yamlmap.Lookup(top, labelsKey)
 	if labels == nil {
 		return nil
 	}
 	var report []blueprint.Finding
 	claimed := map[string]*yaml.Node{}
-	for i := 0; i+1 < len(labels.Content); i += 2 {
-		key, value := labels.Content[i], yamlmap.Resolve(labels.Content[i+1])
+	for _, entry := range yamlmap.Entries(labels) {
+		key, value := entry.Key, entry.Value
 		path := labelsKey + "." + key.Value
 		first, taken := claimed[value.Value]
 		switch {
@@ -44,20 +44,6 @@ func labelFindings(top *yaml.Node) []blueprint.Finding {
 		}
 	}
 	return report
-}
-
-// mappingValue returns the mapping under key in node, or nil when node is no
-// mapping or holds no mapping under key.
-func mappingValue(node *yaml.Node, key string) *yaml.Node {
-	if node.Kind != yaml.MappingNode {
-		return nil
-	}
-	for i := 0; i+1 < len(node.Content); i += 2 {
-		if value := yamlmap.Resolve(node.Content[i+1]); node.Content[i].Value == key && value.Kind == yaml.MappingNode {
-			return value
-		}
-	}
-	return nil
 }
 
 // validationError returns the findings, in document order, as the repo file's
