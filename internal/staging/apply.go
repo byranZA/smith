@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -94,7 +95,8 @@ func ChownByName(f *os.File, owner string) error {
 	return nil
 }
 
-// Apply writes the bundle under root, leaving a file whose digest already matches untouched, and prints one report line per file to report. It stops at the first failure naming the path, and prunes only after every write succeeded.
+// Apply writes the bundle under root, skips unchanged files and reports each file.
+// It stops at the first failure naming the path, and prunes after successful writes only if the bundle declares PlacementsDir.
 func Apply(root string, b Bundle, own Owner, report io.Writer) (Result, error) {
 	var result Result
 	for _, f := range b.Files {
@@ -126,7 +128,7 @@ func Apply(root string, b Bundle, own Owner, report io.Writer) (Result, error) {
 			return result, err
 		}
 	}
-	if len(b.Files) == 1 && b.Files[0].Path == LoopPath {
+	if !slices.ContainsFunc(b.Dirs, func(d Dir) bool { return d.Path == PlacementsDir }) {
 		return result, nil
 	}
 	pruned, err := prune(box, b, report)

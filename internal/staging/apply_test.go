@@ -296,6 +296,27 @@ func TestApplyCreatesNothingOutsideTheStateDirectory(t *testing.T) {
 	}
 }
 
+func TestApplyPartialBundlePreservesPlacements(t *testing.T) {
+	t.Parallel()
+	d := newDisk(t)
+	placement := BoxPlacementPathIn(Root, "/home/smith/.npmrc")
+	d.seed(placement, "old secret")
+	b := Bundle{
+		Dirs: []Dir{{Path: Root, Mode: "0700", Owner: "root:root"}},
+		Files: []File{
+			{Path: LoopPath, Bytes: []byte("# starter\n"), Mode: "0600", Owner: "smith:smith"},
+			{Path: Root + "/extra.yaml", Bytes: []byte("extra\n"), Mode: "0600", Owner: "smith:smith"},
+		},
+	}
+
+	if _, err := Apply(d.root, b, d.owners.own, &strings.Builder{}); err != nil {
+		t.Fatalf("Apply(partial bundle) error = %v", err)
+	}
+	if !d.exists(placement) {
+		t.Errorf("Apply(partial bundle) removed %s, want it preserved", placement)
+	}
+}
+
 func TestApplyPrunesAPlacementRemovedFromTheBlueprint(t *testing.T) {
 	d := newDisk(t)
 	kept := BoxPlacementPathIn(Root, "/home/smith/.gitconfig")
@@ -390,10 +411,23 @@ func TestApplyStopsAtTheFirstFailureLeavingEarlierNewLaterOldAndNothingPruned(t 
 	}
 }
 
-func TestApplyFailsWhenThePlacementsDirectoryCannotBeWalked(t *testing.T) {
+func TestApplyEmptyBundleSucceedsWithoutAPlacementsDirectory(t *testing.T) {
+	t.Parallel()
 	d := newDisk(t)
+	if _, err := Apply(d.root, Bundle{}, d.owners.own, &strings.Builder{}); err != nil {
+		t.Errorf("Apply(empty bundle) error = %v, want success", err)
+	}
+}
 
-	_, err := Apply(d.root, Bundle{}, d.owners.own, &strings.Builder{})
+func TestApplyFailsWhenTheDeclaredPlacementsDirectoryCannotBeWalked(t *testing.T) {
+	t.Parallel()
+	d := newDisk(t)
+	b := Bundle{Dirs: []Dir{{Path: PlacementsDir, Mode: "0700", Owner: "smith:smith"}}}
+	removeDir := func(f *os.File, _ string) error {
+		return os.Remove(f.Name())
+	}
+
+	_, err := Apply(d.root, b, removeDir, &strings.Builder{})
 
 	if err == nil {
 		t.Fatal("Apply() succeeded, want an unwalkable placements directory to be an error, not an empty listing")
