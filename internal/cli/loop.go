@@ -539,14 +539,15 @@ started again.`, "With nobody at the terminal, --interactive refuses at once, na
 				return reportInvalid(cmd, err)
 			}
 			flags.Stack = flags.Stack || onBox
-			recorder, snapshot, err := w.recorder(cmd.Context(), inSession)
-			if err != nil {
-				return reportInvalid(cmd, err)
-			}
-			l := loop.Loop{Recorder: recorder, Progress: cmd.ErrOrStderr(), Limits: limits, Launcher: w.launcher, Preparer: w.preparer, Hostname: w.hostname, Box: invocation(cmd, "loop run", nil).Box}
+			l := loop.Loop{Progress: cmd.ErrOrStderr(), Limits: limits, Launcher: w.launcher, Preparer: w.preparer, Hostname: w.hostname, Box: invocation(cmd, "loop run", nil).Box}
 			var personal loopfile.File
 			if inSession {
-				personal, err = loopfile.Parse(snapshot)
+				record, openErr := w.openSessionRecord(cmd.Context())
+				if openErr != nil {
+					return reportInvalid(cmd, openErr)
+				}
+				l.Recorder = sessionRecorder{record: record}
+				personal, err = sessionPersonal(record)
 			} else {
 				personal, err = w.personal(onBox)
 			}

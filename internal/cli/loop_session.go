@@ -165,27 +165,33 @@ func rootCommand(cmd *cobra.Command, issue, branch string) []string {
 	return append(argv, "--branch="+branch, "--"+inSessionFlag)
 }
 
-// recorder returns the session's outcome recorder and preflight snapshot for a root process.
-func (w loopWiring) recorder(ctx context.Context, inSession bool) (loop.Recorder, []byte, error) {
-	if !inSession {
-		return nil, nil, nil
-	}
+// openSessionRecord opens the record for the root process's worktree.
+func (w loopWiring) openSessionRecord(ctx context.Context) (session.Record, error) {
 	dir, err := w.workdir()
 	if err != nil {
-		return nil, nil, fmt.Errorf("find the session's worktree: %w", err)
+		return session.Record{}, fmt.Errorf("find the session's worktree: %w", err)
 	}
 	record, err := session.OpenRecord(ctx, w.git, dir)
 	if err != nil {
-		return nil, nil, fmt.Errorf("open the session record: %w", err)
+		return session.Record{}, fmt.Errorf("open the session record: %w", err)
 	}
+	return record, nil
+}
+
+// sessionPersonal loads the loop file saved at session preflight.
+func sessionPersonal(record session.Record) (loopfile.File, error) {
 	snapshot, err := record.LoopFile()
 	if err != nil {
-		return nil, nil, fmt.Errorf("read session settings: %w", err)
+		return loopfile.File{}, fmt.Errorf("read session settings: %w", err)
 	}
 	if snapshot == nil {
-		return nil, nil, errors.New("missing session loop file")
+		return loopfile.File{}, errors.New("missing session loop file")
 	}
-	return sessionRecorder{record: record}, snapshot, nil
+	file, err := loopfile.Parse(snapshot)
+	if err != nil {
+		return loopfile.File{}, fmt.Errorf("parse session settings: %w", err)
+	}
+	return file, nil
 }
 
 // sessionRecorder records how a loop-driven session's run ended in its

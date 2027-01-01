@@ -115,8 +115,9 @@ func TestDirectSessionKeepsAnEmptyStarterAcrossASync(t *testing.T) {
 	}
 }
 
-func TestSessionRootRefusesAMissingSnapshotInsteadOfUsingTheLatestSync(t *testing.T) {
-	box, workspace := sessionLoop(t, readySpec(), &tmuxBox{})
+func TestSessionRootRecordsFailureForAMissingSnapshot(t *testing.T) {
+	tmux := &tmuxBox{}
+	box, workspace := sessionLoop(t, readySpec(), tmux)
 	box = withLoopFile(t, box, opusLoopFile)
 	if _, stderr, code := runLoopRun(t, box, "42", "--repo", "smith"); code != 0 {
 		t.Fatalf("loop run --repo exited %d, stderr %q, want success", code, stderr)
@@ -134,6 +135,11 @@ func TestSessionRootRefusesAMissingSnapshotInsteadOfUsingTheLatestSync(t *testin
 	_, stderr, code := runLoopRun(t, box, "42", "--branch=smith/42-the-loop", "--in-session")
 	if code != 1 || !strings.Contains(stderr, "missing session loop file") {
 		t.Errorf("session root exited %d, stderr %q, want missing session loop file", code, stderr)
+	}
+	stopSession(t, box.box, tmux, "smith-smith-42-the-loop")
+	row := listedRow(t, box.box, tmux, "smith-smith-42-the-loop")
+	if got := strings.Join(row[1:], " "); got != "stopped - 0 loop failed" {
+		t.Errorf("session list row = %q, want %q", got, "stopped - 0 loop failed")
 	}
 }
 
