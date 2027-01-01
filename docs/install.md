@@ -14,9 +14,7 @@ The current release is **`v0.2.0`**.
 
 ## Download a release
 
-Each one-liner fetches the `v0.2.0` archive, unpacks it in the current
-directory, and leaves the `smith` binary alongside its `LICENSE` and `README`.
-Move it onto your `PATH` afterwards (e.g. `sudo mv smith /usr/local/bin/`).
+Run the command for your platform in an **empty directory**. The `v0.2.0` archive includes `LICENSE` and `README` files that could overwrite files in a checkout. Move the binary to a directory on your `PATH` afterwards. On macOS or Linux, prefer a directory you own, such as `~/.local/bin`, so [smith update](#update-smith) can replace the binary.
 
 **macOS** (Apple silicon):
 

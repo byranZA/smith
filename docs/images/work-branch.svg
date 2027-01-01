@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="204" viewBox="0 0 840 204" role="img" aria-labelledby="title">
+  <title id="title">The work branch moves from the base commit to task 43 and then task 44 by fast-forward, with a push after each task</title>
+  <rect width="840" height="204" rx="16" fill="#101d2b"/>
+  <g font-family="Arial, sans-serif" text-anchor="middle">
+    <text x="420" y="41" fill="#76e0cb" font-family="monospace" font-size="21">smith/42-login-flow</text>
+    <path d="M126 92H714" stroke="#76e0cb" stroke-width="4"/>
+    <g fill="#101d2b" stroke-width="5">
+      <circle cx="126" cy="92" r="11" stroke="#b3c9df"/>
+      <circle cx="420" cy="92" r="11" stroke="#76e0cb"/>
+      <circle cx="714" cy="92" r="11" stroke="#76e0cb"/>
+    </g>
+    <g font-size="21" font-weight="bold" fill="#f3f8fc">
+      <text x="126" y="144">Start</text>
+      <text x="420" y="144">#43 closes</text>
+      <text x="714" y="144">#44 closes</text>
+    </g>
+    <g font-size="18" fill="#c1d3e2">
+      <text x="126" y="173">Tip of main</text>
+      <text x="420" y="173">Push the login form</text>
+      <text x="714" y="173">Push the tests</text>
+    </g>
+  </g>
+</svg>
