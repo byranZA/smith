@@ -181,6 +181,8 @@ smith loop list 42
 
 ### 5. Run the loop on the box
 
+**Unattended work and review request maximum permissions**, even on your own machine. Claude uses `--permission-mode bypassPermissions`. Mandatory CLI and environment restrictions still apply. Choose an environment where you trust the agent with all the files, credentials and services it can reach. On a box that includes other repos, provisioned secrets and passwordless sudo. A task worktree offers no isolation. [How the loop runs agents](docs/loop.md#agents)
+
 ```sh
 smith loop run dev 42 --repo app
 smith session attach dev app-smith-42-login-flow    # watch, read-only
@@ -245,7 +247,7 @@ Attaching adds no listener, no port, no tunnel and no new credential — it is `
 
 > **smith provisions no service's credentials.** It places files and exports environment variables. (The loop reads GitHub Issues through your own authenticated `gh`, and holds no credential of its own.) A blueprint declaring `GITHUB_TOKEN` beside `https://` clone URLs **will not authenticate** — git needs a credential helper for that, and smith will not notice. Place the helper's config yourself, or clone over SSH and place the key: [a box that can clone and run the loop](docs/blueprints.md#a-box-that-can-clone-and-run-the-loop).
 
-> **An unattended run asks you nothing.** `agy --dangerously-skip-permissions` approves shell commands and file writes. `codex --yolo` bypasses both its approvals and its sandbox. Run the unattended loop where an agent with your shell is acceptable: a box, a container, or a machine you would trust it on.
+> **Before starting a loop**, consider the whole environment. Run the loop in a dedicated container, VM or machine with scoped credentials if you need isolation. The loop itself runs the repo's preparation and stack commands outside the agent. To supervise a task, use `smith loop run --interactive <issue>` in a checkout and answer the agent's usual approval prompts.
 
 ## Documentation
 

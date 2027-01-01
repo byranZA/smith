@@ -8,6 +8,28 @@ import (
 	"testing"
 )
 
+func TestLoopRunHelpExplainsUnattendedPermissions(t *testing.T) {
+	t.Parallel()
+	root := newRootCmd()
+	root.SetArgs([]string{"loop", "run", "--help"})
+	var out bytes.Buffer
+	root.SetOut(&out)
+	if err := root.Execute(); err != nil {
+		t.Fatalf("loop run --help: %v", err)
+	}
+	help := strings.Join(strings.Fields(out.String()), " ")
+	for _, want := range []string{
+		"Unattended work and review request maximum permissions even locally",
+		"Claude uses --permission-mode bypassPermissions",
+		"Mandatory CLI and environment restrictions still apply",
+		"Choose an environment where you trust the agent with all your access",
+	} {
+		if !strings.Contains(help, want) {
+			t.Errorf("loop run --help = %q, want it to include %q", help, want)
+		}
+	}
+}
+
 func TestLoopRunHelpExplainsWhichAgentGetsTheModelOverride(t *testing.T) {
 	t.Parallel()
 	root := newRootCmd()

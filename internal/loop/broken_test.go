@@ -44,13 +44,17 @@ func TestRunStopsAsAgentBrokenWhenEveryAttemptAtATaskIsAnAgentFailure(t *testing
 	t.Parallel()
 	b := &board{tasks: []tracker.Task{agentTask(43), agentTask(44)}, leaveOpen: []int{43, 44}}
 	r := &recorder{}
-	l := loopOn(t, b, failing{board: b})
+	l := loopOn(t, b, &scripted{board: b, exits: []error{errExit, errExit}})
 	l.Recorder = r
 
 	if _, err := l.Run(t.Context(), 42); err != nil {
 		t.Fatalf("Run() error = %v", err)
 	}
 
+	attempt := []string{"claude", "--permission-mode", "bypassPermissions", "--print", "43"}
+	if got, want := launches(b), [][]string{attempt, attempt}; !slices.EqualFunc(got, want, slices.Equal) {
+		t.Errorf("Run() after non-zero exits launched %q, want %q", got, want)
+	}
 	events := []string{"start 43", "launch 43", "stop 43", "start 43", "launch 43", "stop 43"}
 	if want := []loop.Ending{loop.AgentBroken}; !slices.Equal(b.events, events) || !reflect.DeepEqual(r.endings, want) || len(commentsOn(b, 43)) != 0 {
 		t.Errorf("Run() made %q, recorded %q and commented %q on #43; want %q, %q and no comment", b.events, r.endings, commentsOn(b, 43), events, want)
@@ -79,6 +83,10 @@ func TestRunStopsAsAgentBrokenOnTheFirstLaunchThatCannotStartTheAgent(t *testing
 		t.Fatalf("Run() error = %v", err)
 	}
 
+	want := [][]string{{"claude", "--permission-mode", "bypassPermissions", "--print", "43"}}
+	if got := launches(b); !slices.EqualFunc(got, want, slices.Equal) {
+		t.Errorf("Run() with missing executable launched %q, want %q", got, want)
+	}
 	events := []string{"start 43", "launch 43", "stop 43"}
 	if want := []loop.Ending{loop.AgentBroken}; !slices.Equal(b.events, events) || !reflect.DeepEqual(r.endings, want) {
 		t.Errorf("Run() made %q and recorded %q; want %q and %q", b.events, r.endings, events, want)

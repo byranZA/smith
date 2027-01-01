@@ -58,6 +58,10 @@ The `branch:` line is the work branch a `loop run` of the issue would use, and `
 
 ## `smith loop run`
 
+**Unattended work and review request maximum permissions** on your machine, in a container you manage and on a box. Running with or without a stack makes no difference. Mandatory restrictions imposed by the CLI and the environment still apply. Choose an environment where you trust the agent with all the access available there. For individual approvals, use [`--interactive`](#--interactive) in a checkout.
+
+The task worktree separates Git changes. The agent can still reach files and credentials outside it. On a box, all repos share the smith user's authority, including passwordless sudo and access to provisioned secrets. For isolation, run the whole loop in a dedicated container, VM or machine with scoped credentials. Include the repo's preparation and stack commands in your decision because smith runs them outside the agent.
+
 Prints the same settings block as `list`, then works the spec or task unattended until no task is available. As it goes, it writes `smith: handing #N <title> to <agent> on preset <name> in <worktree>` to stderr before each agent run, naming the preset that task runs on, or `on a one-off preset` for one built from `--agent`, and `smith: the agent on #N ended with a failure: …` when one fails. At the end it reports why it stopped, then names the work branch (`work branch: smith/N-<slug>`):
 
 - **`spec #N complete`**, or **`task #N complete`** for a task named on its own, child or standalone: every task is closed. Exit 0.
@@ -191,9 +195,11 @@ An **agent adapter** is smith's built-in knowledge of one coding-agent CLI. The 
 | agent | unattended run | effort becomes |
 | --- | --- | --- |
 | `agy` (Google Antigravity) | `agy --no-server --dangerously-skip-permissions --print <prompt>` | `--effort` |
-| `claude` | `claude --permission-mode auto --print <prompt>` | `--effort` |
+| `claude` | `claude --permission-mode bypassPermissions --print <prompt>` | `--effort` |
 | `codex` | `codex exec --yolo <prompt>` | `--config model_reasoning_effort=…` |
 | `pi` | `pi --print <prompt>` | `--thinking` |
+
+Smith passes `bypassPermissions` directly to Claude for every unattended launch, so you need no personal permission settings. If Claude rejects bypass and exits non-zero, the loop counts an agent failure. Each retry requests the same mode. If every attempt fails this way, the run stops as `agent broken`. A launch that cannot start Claude stops the run immediately without counting an attempt.
 
 The tested Google Antigravity CLI version is **1.6.1**. Smith runs `agy` without checking its version. Install it on the machine running the loop and [sign in on the box](./blueprints.md#the-agents-credential) if you run there. Each invocation uses `--no-server` so commands run with the current worktree's toolchain and smith tools endpoint.
 
@@ -207,7 +213,7 @@ For every agent, the loop waits for the process to exit and then reads the track
 
 > **An unattended run asks you nothing.** For work and review, `agy --dangerously-skip-permissions` lets agy run shell commands and write files without approval. You are responsible for its actions, the access you grant and supervision in production. Use your own individual entitlement and keep OAuth in Google's official CLI. [Google Antigravity terms, sections 4 and 6](https://antigravity.google/terms/)
 
-> `codex --yolo` bypasses both its approvals and its sandbox. Run the unattended loop where an agent with your shell is acceptable: a box, a container, or a machine you would trust it on.
+> `codex exec --yolo` bypasses both its approvals and its sandbox. Pi runs with `--print`.
 
 The model is passed to the agent verbatim. Effort is on smith's own scale (`low`, `medium`, `high`) and each adapter translates it. Left unset, either one is the agent's own default.
 

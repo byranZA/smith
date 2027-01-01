@@ -490,7 +490,7 @@ func TestRunAsksEveryAgentRunForTheModelAndEffort(t *testing.T) {
 		t.Fatalf("Run() error = %v", err)
 	}
 
-	want := []string{"--permission-mode", "auto", "--model", "opus", "--effort", "high", "--print", "43"}
+	want := []string{"--permission-mode", "bypassPermissions", "--model", "opus", "--effort", "high", "--print", "43"}
 	if len(b.launched) != 1 || !slices.Equal(b.launched[0].Args, want) {
 		t.Errorf("launched %v, want one run with args %q", b.launched, want)
 	}

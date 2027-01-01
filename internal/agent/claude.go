@@ -11,10 +11,10 @@ type claude struct{}
 // SupportsBuiltinReview reports whether claude can run smith's built-in review prompt.
 func (claude) SupportsBuiltinReview() bool { return true }
 
-// Unattended runs claude headless in auto permission mode, so it asks for no
-// approval. Effort passes through to --effort.
+// Unattended runs claude headless with bypassPermissions for work and review.
+// Effort passes through to --effort.
 func (c claude) Unattended(prompt string, opts Options) Command {
-	args := append([]string{"--permission-mode", "auto"}, opts.flags("--effort")...)
+	args := append([]string{"--permission-mode", "bypassPermissions"}, opts.flags("--effort")...)
 	return Command{
 		Name: "claude",
 		Args: append(args, "--print", prompt),
