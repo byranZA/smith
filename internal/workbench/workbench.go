@@ -137,12 +137,8 @@ func (s Selection) Apply(ctx context.Context, state string) (Workbench, error) {
 		return Workbench{}, err
 	}
 	if s.previous != "" {
-		current, err := w.localTip(ctx)
-		if err != nil {
+		if err := w.requireTip(ctx, s.previous); err != nil {
 			return Workbench{}, err
-		}
-		if current != s.previous {
-			return Workbench{}, fmt.Errorf("work branch %s moved since selection: run again", w.branch)
 		}
 	}
 	if s.previous != s.commit {
@@ -153,7 +149,22 @@ func (s Selection) Apply(ctx context.Context, state string) (Workbench, error) {
 	if s.adopted {
 		w.lag = w.behind(ctx, w.baseBranch)
 	}
+	if err := w.requireTip(ctx, s.commit); err != nil {
+		return Workbench{}, err
+	}
 	return w, nil
+}
+
+// requireTip refuses a work branch that no longer points at the expected commit.
+func (w Workbench) requireTip(ctx context.Context, expected string) error {
+	current, err := w.localTip(ctx)
+	if err != nil {
+		return err
+	}
+	if current != expected {
+		return fmt.Errorf("work branch %s moved since selection: expected %s, found %s: run again", w.branch, expected, current)
+	}
+	return nil
 }
 
 // Setup selects and readies the work branch for req in the repo dir is inside.
@@ -502,7 +513,7 @@ func (w Workbench) fastForward(ctx context.Context, task int) error {
 // advance moves the work branch from old to tip, including its clean checkout.
 func (w Workbench) advance(ctx context.Context, checkout, old, tip string) error {
 	if checkout != "" && old != "" {
-		if _, err := w.run(ctx, checkout, "merge", "--ff-only", "--quiet", tip); err != nil {
+		if _, err := w.run(ctx, checkout, "merge", "--ff-only", "--no-overwrite-ignore", "--no-autostash", "--quiet", tip); err != nil {
 			return fmt.Errorf("fast-forward work branch %s in %s: %w", w.branch, checkout, err)
 		}
 		return nil
@@ -521,7 +532,7 @@ func (w Workbench) cleanCheckout(ctx context.Context) (string, error) {
 	if err != nil || checkout == "" {
 		return "", err
 	}
-	status, err := w.run(ctx, checkout, "status", "--porcelain")
+	status, err := w.run(ctx, checkout, "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none")
 	if err != nil {
 		return "", fmt.Errorf("read the status of %s: %w", checkout, err)
 	}

@@ -420,6 +420,13 @@ from the commit where the work branch starts. Commit changes there before
 running. For a new branch, Smith reads the fetched base. It checks all three
 files before looking up agents and uses built-in defaults for missing files.
 
+Smith keeps a local-only, ahead or level work branch. When origin is ahead,
+Smith validates the incoming commit and finishes preflight before fast-forwarding
+the branch and its clean checkout. Divergence, uncommitted changes or a local
+tip change during preflight stop startup. A retry resumes in its retained
+worktree. Smith checks whether the task can fast-forward the work branch when
+the task closes.
+
 Interactive work, unattended work and review request maximum permissions even
 locally, with or without a stack. --interactive lets you steer the work at the
 terminal. Upgrading smith can remove individual command approvals in interactive
@@ -585,14 +592,6 @@ func (w loopWiring) prepare(cmd *cobra.Command, ref tracker.Ref, l *loop.Loop, f
 	if l.Pusher, err = w.origin(settings); err != nil {
 		return admitted.execution, err
 	}
-	if err := admitted.recheck(cmd.Context(), settings.Labels(), interactive); err != nil {
-		return admitted.execution, err
-	}
-	bench, lag, err := source.apply(cmd.Context())
-	if err != nil {
-		return admitted.execution, err
-	}
-	l.Bench = bench
 	if w.state != nil {
 		state, err := w.state()
 		if err != nil {
@@ -601,7 +600,7 @@ func (w loopWiring) prepare(cmd *cobra.Command, ref tracker.Ref, l *loop.Loop, f
 		l.ToolsDir = filepath.Join(state, "tools")
 	}
 	if w.newStack != nil {
-		stacker, err := w.stacker(cmd.Context(), bench.WorkBranch())
+		stacker, err := w.stacker(cmd.Context(), source.branch)
 		if err != nil {
 			return admitted.execution, err
 		}
@@ -612,11 +611,19 @@ func (w loopWiring) prepare(cmd *cobra.Command, ref tracker.Ref, l *loop.Loop, f
 	if l.Placements, err = w.placements(cmd, ref); err != nil {
 		return admitted.execution, err
 	}
-	if _, err := fmt.Fprint(cmd.ErrOrStderr(), lagWarning(bench.WorkBranch(), lag)); err != nil {
-		return admitted.execution, fmt.Errorf("write warning: %w", err)
-	}
 	if err := w.warnOfSignIn(cmd, presets.Work().Agent.Value); err != nil {
 		return admitted.execution, err
+	}
+	if err := admitted.recheck(cmd.Context(), settings.Labels(), interactive); err != nil {
+		return admitted.execution, err
+	}
+	bench, lag, err := source.apply(cmd.Context())
+	if err != nil {
+		return admitted.execution, err
+	}
+	l.Bench = bench
+	if _, err := fmt.Fprint(cmd.ErrOrStderr(), lagWarning(bench.WorkBranch(), lag)); err != nil {
+		return admitted.execution, fmt.Errorf("write warning: %w", err)
 	}
 	if _, err := fmt.Fprint(cmd.OutOrStdout(), settingsReport(settings, presets, admitted.execution, interactive)); err != nil {
 		return admitted.execution, fmt.Errorf("write report: %w", err)

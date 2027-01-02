@@ -175,6 +175,7 @@ func fakeSource(bench func(context.Context, string, workbench.Request) (loop.Ben
 			return runSource{}, err
 		}
 		return runSource{
+			branch:       workbench.Branch(req.Number, req.Title),
 			instructions: instructions{file: file, prompt: prompt, review: review, ejected: ejected},
 			apply: func(ctx context.Context) (loop.Bench, workbench.Lag, error) {
 				return bench(ctx, dir, req)

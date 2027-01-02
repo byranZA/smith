@@ -1095,6 +1095,130 @@ func TestSelectUsesTheIncomingCommitForAWorkBranchBehindOrigin(t *testing.T) {
 	}
 }
 
+func TestApplyRefusesUntrackedWorkEvenWhenStatusHidesIt(t *testing.T) {
+	t.Parallel()
+	clone, _ := cloned(t)
+	git(t, clone, "switch", "-c", "smith/430-old")
+	before := git(t, clone, "rev-parse", "HEAD")
+	commitIn(t, clone, "incoming")
+	git(t, clone, "push", "origin", "HEAD")
+	git(t, clone, "reset", "--hard", before)
+	git(t, clone, "config", "status.showUntrackedFiles", "no")
+	if err := os.WriteFile(filepath.Join(clone, "draft"), []byte("mine"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	selection, err := workbench.Select(t.Context(), connection.System(), clone, spec430)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = selection.Apply(t.Context(), stateOf(clone))
+
+	if err == nil || !strings.Contains(err.Error(), "uncommitted changes") {
+		t.Errorf("Apply() error = %v, want a dirty checkout refusal", err)
+	}
+	if got := git(t, clone, "rev-parse", "HEAD"); got != before {
+		t.Errorf("checkout = %s, want %s", got, before)
+	}
+}
+
+func TestApplyPreservesAnIgnoredFileThatIncomingWorkWouldOverwrite(t *testing.T) {
+	t.Parallel()
+	clone, _ := cloned(t)
+	git(t, clone, "switch", "-c", "smith/430-old")
+	before := git(t, clone, "rev-parse", "HEAD")
+	commitIn(t, clone, "settings")
+	git(t, clone, "push", "origin", "HEAD")
+	git(t, clone, "reset", "--hard", before)
+	if err := os.WriteFile(filepath.Join(clone, ".git", "info", "exclude"), []byte("settings\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(clone, "settings")
+	if err := os.WriteFile(path, []byte("mine"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := workbench.Setup(t.Context(), connection.System(), clone, stateOf(clone), spec430)
+
+	if err == nil || !strings.Contains(err.Error(), "settings") {
+		t.Errorf("Setup() error = %v, want refusal naming settings", err)
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != "mine" {
+		t.Errorf("settings = %q, %v, want mine", got, err)
+	}
+	if got := git(t, clone, "rev-parse", "HEAD"); got != before {
+		t.Errorf("checkout = %s, want %s", got, before)
+	}
+}
+
+type moveBeforeMerge struct {
+	t *testing.T
+}
+
+func (m moveBeforeMerge) Run(ctx context.Context, name string, args []string, stdin io.Reader, stdout, stderr io.Writer) error {
+	if slices.Contains(args, "merge") {
+		dir := args[slices.Index(args, "-C")+1]
+		git(m.t, dir, "reset", "--hard", "origin/smith/430-old")
+		commitIn(m.t, dir, "another-writer")
+	}
+	return connection.System().Run(ctx, name, args, stdin, stdout, stderr)
+}
+
+func TestApplyRefusesAWriterAheadOfTheValidatedTipAtMerge(t *testing.T) {
+	t.Parallel()
+	clone, _ := cloned(t)
+	git(t, clone, "switch", "-c", "smith/430-old")
+	commitIn(t, clone, "incoming")
+	git(t, clone, "push", "origin", "HEAD")
+	git(t, clone, "reset", "--hard", "HEAD^")
+	selection, err := workbench.Select(t.Context(), moveBeforeMerge{t}, clone, spec430)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = selection.Apply(t.Context(), stateOf(clone))
+
+	if err == nil || !strings.Contains(err.Error(), "smith/430-old") {
+		t.Errorf("Apply() error = %v, want refusal naming smith/430-old", err)
+	}
+	if got := git(t, clone, "log", "-1", "--format=%s"); got != "another-writer" {
+		t.Errorf("checkout = %s, want another-writer", got)
+	}
+}
+
+func TestApplyRefusesAChangeInLocalBranchExistence(t *testing.T) {
+	t.Parallel()
+	for _, change := range []string{"created", "removed"} {
+		t.Run(change, func(t *testing.T) {
+			t.Parallel()
+			clone, _ := cloned(t)
+			const branch = "team/docs"
+			if change == "removed" {
+				git(t, clone, "branch", branch)
+			}
+			selection, err := workbench.Select(t.Context(), connection.System(), clone, workbench.Request{Branch: branch})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if change == "removed" {
+				git(t, clone, "branch", "-D", branch)
+			} else {
+				git(t, clone, "branch", branch)
+			}
+			before := git(t, clone, "for-each-ref", "refs/heads")
+
+			_, err = selection.Apply(t.Context(), stateOf(clone))
+
+			if err == nil || !strings.Contains(err.Error(), branch) {
+				t.Errorf("Apply() error = %v, want refusal naming %s", err, branch)
+			}
+			if got := git(t, clone, "for-each-ref", "refs/heads"); got != before {
+				t.Errorf("branches = %q, want %q", got, before)
+			}
+		})
+	}
+}
+
 func TestApplyRefusesAWorkBranchThatMovedAfterSelection(t *testing.T) {
 	t.Parallel()
 	clone, _ := cloned(t)

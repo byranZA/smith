@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -198,6 +199,202 @@ func TestLoopRunUsesTheRenamedWorkBranchDespiteABrokenBase(t *testing.T) {
 	}
 	if got := gitIn(t, clone, "rev-parse", "smith/42-old-title^"); got != tip {
 		t.Errorf("first task parent = %s, want %s", got, tip)
+	}
+}
+
+func TestLoopRunStartsNewTasksAtTheSelectedWorkBranchTip(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, want                       string
+		publishSeed, publishWork, behind bool
+	}{
+		{name: "ahead", want: "local", publishSeed: true},
+		{name: "level", want: "shared", publishWork: true},
+		{name: "behind", want: "incoming", publishWork: true, behind: true},
+		{name: "local only", want: "local"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			clone := clonedRepo(t)
+			gitIn(t, clone, "switch", "-c", "smith/42-old")
+			if tt.publishSeed {
+				gitIn(t, clone, "push", "origin", "HEAD")
+			}
+			writeRepoFile(t, clone, "prompt.md", tt.want+" issue **#{{TASK_NUMBER}} now")
+			gitIn(t, clone, "add", ".smith")
+			gitIn(t, clone, "commit", "-m", tt.want)
+			tip := gitIn(t, clone, "rev-parse", "HEAD")
+			if tt.publishWork {
+				gitIn(t, clone, "push", "origin", "HEAD")
+			}
+			if tt.behind {
+				gitIn(t, clone, "reset", "--hard", "HEAD^")
+			}
+			gh := readySpec()
+			agent := &committingAgent{recordingAgent: recordingAgent{fakeAgent: fakeAgent{gh: gh}}, t: t}
+			w := localRun(t, clone, gh, agent)
+
+			_, stderr, code := runLoopRun(t, w, "42", "--agent", "claude", "--no-push")
+
+			if code != 0 || len(agent.commands) != 1 || !slices.Contains(agent.commands[0].Args, tt.want+" issue **#43 now") {
+				t.Fatalf("loop run exited %d, stderr %q, launches %d, want one launch with the %s prompt", code, stderr, len(agent.commands), tt.want)
+			}
+			if got := gitIn(t, clone, "rev-parse", "HEAD^"); got != tip {
+				t.Errorf("first task parent = %s, want %s", got, tip)
+			}
+			if got := gitIn(t, clone, "status", "--porcelain"); got != "" {
+				t.Errorf("checkout status = %q, want clean", got)
+			}
+		})
+	}
+}
+
+func TestLoopRunKeepsTheRetainedTaskWhenItCannotFastForwardAtLanding(t *testing.T) {
+	t.Parallel()
+	clone, task := retainedTask(t)
+	tip := gitIn(t, task, "rev-parse", "HEAD")
+	incoming := gitIn(t, clone, "rev-parse", "origin/smith/42-old")
+	gh := readySpec()
+	agent := &recordingAgent{fakeAgent: fakeAgent{gh: gh}}
+	w := localRun(t, clone, gh, agent)
+
+	_, stderr, code := runLoopRun(t, w, "42", "--agent", "claude")
+
+	if code == 0 || len(agent.commands) != 1 || !strings.Contains(stderr, "land the work on #43") || !strings.Contains(stderr, "cannot fast-forward") {
+		t.Fatalf("loop run exited %d, stderr %q, launches %d, want one launch then a landing error", code, stderr, len(agent.commands))
+	}
+	if got := gitIn(t, task, "symbolic-ref", "--short", "HEAD"); got != "smith/tasks/smith/42-old/43" {
+		t.Errorf("retained worktree branch = %s, want smith/tasks/smith/42-old/43", got)
+	}
+	if got := gitIn(t, task, "rev-parse", "HEAD"); got != tip {
+		t.Errorf("task tip = %s, want %s", got, tip)
+	}
+	if got := gitIn(t, clone, "rev-parse", "HEAD"); got != incoming {
+		t.Errorf("work branch = %s, want %s", got, incoming)
+	}
+}
+
+func TestLoopRunResumesRetainedWorkAfterTheWorkBranchAdvances(t *testing.T) {
+	t.Parallel()
+	clone, task := retainedTask(t)
+	path := filepath.Join(task, "draft")
+	if err := os.WriteFile(path, []byte("unfinished"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	agent := &idleAgent{}
+	w := localRun(t, clone, readySpec(), agent)
+
+	stdout, stderr, code := runLoopRun(t, w, "42", "--agent", "claude", "--interactive")
+
+	if code == 0 || agent.runs != 1 || !strings.Contains(stderr, " in "+task+"\n") || !strings.Contains(stdout, "task #43 still open") {
+		t.Fatalf("loop run exited %d, stdout %q, stderr %q, launches %d, want one attempt in %s with #43 still open", code, stdout, stderr, agent.runs, task)
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != "unfinished" {
+		t.Errorf("retained draft = %q, %v, want unfinished", got, err)
+	}
+}
+
+// retainedTask leaves #43 on its own branch while origin advances the work branch.
+func retainedTask(t *testing.T) (string, string) {
+	t.Helper()
+	clone := clonedRepo(t)
+	gitIn(t, clone, "switch", "-c", "smith/42-old")
+	task := filepath.Join(realDir(t, filepath.Dir(clone)), "retained")
+	gitIn(t, clone, "worktree", "add", "-b", "smith/tasks/smith/42-old/43", task)
+	gitIn(t, task, "commit", "--allow-empty", "-m", "unfinished task")
+	gitIn(t, clone, "commit", "--allow-empty", "-m", "incoming work")
+	gitIn(t, clone, "push", "origin", "HEAD")
+	gitIn(t, clone, "reset", "--hard", "HEAD^")
+	return clone, task
+}
+
+func TestLoopRunRefusesALocalCommitMadeDuringPreflight(t *testing.T) {
+	t.Parallel()
+	clone := checkoutBehind(t, "Incoming: issue **#{{TASK_NUMBER}} now")
+	agent := &idleAgent{}
+	w := localRun(t, clone, readySpec(), agent)
+	w.lookPath = func(name string) (string, error) {
+		gitIn(t, clone, "commit", "--allow-empty", "-m", "another writer")
+		return onPath(name)
+	}
+
+	_, stderr, code := runLoopRun(t, w, "42", "--agent", "claude")
+
+	if code == 0 || !strings.Contains(stderr, "smith/42-old moved") || agent.runs != 0 {
+		t.Fatalf("loop run exited %d, stderr %q, launches %d, want the changed branch refused before launch", code, stderr, agent.runs)
+	}
+	if got := gitIn(t, clone, "log", "-1", "--format=%s"); got != "another writer" {
+		t.Errorf("checkout = %s, want another writer", got)
+	}
+}
+
+// checkoutBehind returns a clean checkout one prompt commit behind its origin branch.
+func checkoutBehind(t *testing.T, prompt string) string {
+	t.Helper()
+	clone := clonedRepo(t)
+	gitIn(t, clone, "switch", "-c", "smith/42-old")
+	writeRepoFile(t, clone, "prompt.md", prompt)
+	gitIn(t, clone, "add", ".smith")
+	gitIn(t, clone, "commit", "-m", "incoming")
+	gitIn(t, clone, "push", "origin", "HEAD")
+	gitIn(t, clone, "reset", "--hard", "HEAD^")
+	return clone
+}
+
+func TestLoopRunPreservesTheCheckoutWhenIncomingWorkIsUnsafe(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, prompt, want string
+	}{
+		{"invalid prompt", "{{UNKNOWN}}", ".smith/prompt.md"},
+		{"dirty checkout", "Incoming: issue **#{{TASK_NUMBER}} now", "uncommitted changes"},
+		{"divergence", "Incoming: issue **#{{TASK_NUMBER}} now", "smith/42-old has diverged"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			clone := checkoutBehind(t, tt.prompt)
+			if tt.name == "divergence" {
+				gitIn(t, clone, "commit", "--allow-empty", "-m", "local")
+			}
+			if tt.name == "dirty checkout" {
+				writeRepoFile(t, clone, "prompt.md", "my draft")
+			}
+			before := gitIn(t, clone, "worktree", "list", "--porcelain")
+			agent := &idleAgent{}
+			w := localRun(t, clone, readySpec(), agent)
+
+			_, stderr, code := runLoopRun(t, w, "42", "--agent", "claude")
+
+			if code == 0 || !strings.Contains(stderr, tt.want) || agent.runs != 0 {
+				t.Fatalf("loop run exited %d, stderr %q, launches %d, want refusal naming %q before launch", code, stderr, agent.runs, tt.want)
+			}
+			if got := gitIn(t, clone, "worktree", "list", "--porcelain"); got != before {
+				t.Errorf("worktrees = %q, want %q", got, before)
+			}
+			if tt.name == "dirty checkout" {
+				if got, err := os.ReadFile(filepath.Join(clone, ".smith", "prompt.md")); err != nil || string(got) != "my draft" {
+					t.Errorf("prompt = %q, %v, want my draft", got, err)
+				}
+			}
+		})
+	}
+}
+
+func TestLoopRunKeepsTheCheckoutWhenPreflightFailsAfterValidatingIncomingWork(t *testing.T) {
+	t.Parallel()
+	clone := checkoutBehind(t, "Incoming: issue **#{{TASK_NUMBER}} now")
+	before := gitIn(t, clone, "rev-parse", "HEAD")
+	agent := &idleAgent{}
+	w := localRun(t, clone, readySpec(), agent)
+	w.state = func() (string, error) { return "", errors.New("state unavailable") }
+
+	_, stderr, code := runLoopRun(t, w, "42", "--agent", "claude")
+
+	if code == 0 || !strings.Contains(stderr, "state unavailable") || agent.runs != 0 {
+		t.Fatalf("loop run exited %d, stderr %q, launches %d, want the state error before launch", code, stderr, agent.runs)
+	}
+	if got := gitIn(t, clone, "rev-parse", "HEAD"); got != before {
+		t.Errorf("checkout after failed preflight = %s, want %s", got, before)
 	}
 }
 

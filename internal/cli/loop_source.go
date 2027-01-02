@@ -23,6 +23,7 @@ type instructions struct {
 type runSource struct {
 	instructions
 	discovery tracker.Discovery
+	branch    string
 	apply     func(context.Context) (loop.Bench, workbench.Lag, error)
 }
 
@@ -104,6 +105,6 @@ func systemSource(getenv func(string) string) func(context.Context, string, work
 			}
 			return bench, bench.Lag(), nil
 		}
-		return runSource{instructions: instructions, apply: apply}, nil
+		return runSource{instructions: instructions, branch: selection.WorkBranch(), apply: apply}, nil
 	}
 }
