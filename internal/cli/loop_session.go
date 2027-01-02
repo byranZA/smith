@@ -102,9 +102,6 @@ func (w loopWiring) startSession(cmd *cobra.Command, ref tracker.Ref, run sessio
 	if err := admitted.recheck(cmd.Context(), settings.Labels(), false); err != nil {
 		return reportInvalid(cmd, err)
 	}
-	if _, err := fmt.Fprint(cmd.OutOrStdout(), settingsReport(settings, presets, admitted.execution, false)); err != nil {
-		return fmt.Errorf("write report: %w", err)
-	}
 	req := session.StartRequest{
 		Repo: run.repo, Branch: branch, LoopFile: snapshot,
 		Commit: selection.Commit(), ComparisonBase: selection.Base(),
@@ -128,6 +125,9 @@ func (w loopWiring) startSession(cmd *cobra.Command, ref tracker.Ref, run sessio
 	started, err := session.Start(cmd.Context(), env, req)
 	if err != nil {
 		return reportInvalid(cmd, err)
+	}
+	if _, err := fmt.Fprint(cmd.OutOrStdout(), settingsReport(settings, presets, admitted.execution, false)); err != nil {
+		return fmt.Errorf("write report: %w", err)
 	}
 	return writeLoopStarted(cmd, env.Hint, started)
 }

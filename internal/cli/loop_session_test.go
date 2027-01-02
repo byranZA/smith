@@ -28,10 +28,15 @@ import (
 type boxMise struct {
 	installed []string
 	calls     [][]string
+	onLookup  func()
 }
 
 func (m *boxMise) Run(_ context.Context, name string, args []string, _ io.Reader, stdout, _ io.Writer) error {
 	m.calls = append(m.calls, append([]string{name}, args...))
+	if m.onLookup != nil {
+		m.onLookup()
+		m.onLookup = nil
+	}
 	program := args[len(args)-1]
 	if !slices.Contains(m.installed, program) {
 		return errors.New("exit status 1")
@@ -276,6 +281,24 @@ func TestLoopRunOnABoxOnAChosenBranchNamesTheSessionAfterIt(t *testing.T) {
 	}
 }
 
+func TestLoopRunOnABoxRefusesAMovedLocalTip(t *testing.T) {
+	tmux := &tmuxBox{}
+	w, workspace := sessionLoop(t, readySpec(), tmux)
+	bare := filepath.Join(workspace, "smith", "repo.git")
+	const branch = "smith/42-the-loop"
+	gitIn(t, bare, "branch", branch, "main")
+	w.mise = &boxMise{installed: []string{"claude", "codex"}, onLookup: func() {
+		tip := gitIn(t, bare, "commit-tree", "main^{tree}", "-p", "main", "-m", "another writer")
+		gitIn(t, bare, "update-ref", "refs/heads/"+branch, tip)
+	}}
+
+	stdout, stderr, code := runLoopRun(t, w, "42", "--agent", "claude", "--repo", "smith")
+
+	if code == 0 || stdout != "" || !strings.Contains(stderr, branch+" moved since selection") || len(started(tmux)) != 0 {
+		t.Errorf("loop run --repo exited %d, stdout %q, stderr %q, sessions %q, want refusal naming the moved branch, empty stdout and no session", code, stdout, stderr, started(tmux))
+	}
+}
+
 func TestLoopRunOnABoxRefusesALiveSessionOnTheWorkBranch(t *testing.T) {
 	tmux := &tmuxBox{}
 	w, workspace := sessionLoop(t, readySpec(), tmux)
@@ -285,14 +308,14 @@ func TestLoopRunOnABoxRefusesALiveSessionOnTheWorkBranch(t *testing.T) {
 	tip := gitIn(t, dir, "rev-parse", "HEAD")
 	boxBranch(t, filepath.Join(workspace, "smith", "repo.git"), "smith/42-the-loop", "push: false\n")
 
-	_, stderr, code := runLoopRun(t, w, "42", "--agent", "claude", "--repo", "smith")
+	stdout, stderr, code := runLoopRun(t, w, "42", "--agent", "claude", "--repo", "smith")
 
 	if got := gitIn(t, dir, "rev-parse", "HEAD"); got != tip || !tmux.live["smith/smith-smith-42-the-loop"] {
 		t.Errorf("live session HEAD = %s, want %s and session still live", got, tip)
 	}
 	want := "session smith-smith-42-the-loop is live on branch smith/42-the-loop: watch it with `smith session attach smith-smith-42-the-loop`, or stop it with `smith session stop smith-smith-42-the-loop` and run again"
-	if code == 0 || !strings.Contains(stderr, want) || len(started(tmux)) != before {
-		t.Errorf("exit %d, stderr %q, new sessions %d; want non-zero naming the live session and none started", code, stderr, len(started(tmux))-before)
+	if code == 0 || stdout != "" || !strings.Contains(stderr, want) || len(started(tmux)) != before {
+		t.Errorf("exit %d, stdout %q, stderr %q, new sessions %d; want non-zero naming the live session, empty stdout and none started", code, stdout, stderr, len(started(tmux))-before)
 	}
 }
 
@@ -439,10 +462,10 @@ func TestLoopRunOnABoxRejectsDirtyStoppedWorktrees(t *testing.T) {
 			w = withLoopFile(t, w, opusLoopFile)
 			before := len(started(tmux))
 
-			_, stderr, code := runLoopRun(t, w, "42", "--repo", "smith")
+			stdout, stderr, code := runLoopRun(t, w, "42", "--repo", "smith")
 
-			if code == 0 || !strings.Contains(stderr, "uncommitted changes") || len(started(tmux)) != before {
-				t.Errorf("exit %d, stderr %q, new sessions %d; want non-zero naming uncommitted changes and none started", code, stderr, len(started(tmux))-before)
+			if code == 0 || stdout != "" || !strings.Contains(stderr, "uncommitted changes") || len(started(tmux)) != before {
+				t.Errorf("exit %d, stdout %q, stderr %q, new sessions %d; want non-zero naming uncommitted changes, empty stdout and none started", code, stdout, stderr, len(started(tmux))-before)
 			}
 			if got := gitIn(t, dir, "rev-parse", "HEAD"); got != tip || gitIn(t, dir, "status", "--porcelain") == "" {
 				t.Errorf("dirty session HEAD = %s, want %s with edits intact", got, tip)
@@ -540,10 +563,10 @@ func TestLoopRunOnABoxRefusesAnUnignoredPlacementInTheExistingCheckoutBeforeStar
 	w, tmux := checkedOutPlacingLoop(t, "node_modules\n")
 	before := len(started(tmux))
 
-	_, stderr, code := runLoopRun(t, w, "42", "--agent", "claude", "--repo", "smith")
+	stdout, stderr, code := runLoopRun(t, w, "42", "--agent", "claude", "--repo", "smith")
 
-	if code == 0 || len(started(tmux)) != before || !strings.Contains(stderr, ".env") || !strings.Contains(stderr, ".gitignore") {
-		t.Errorf("exit %d, stderr %q, new sessions %d; want non-zero naming .env and .gitignore and no session", code, stderr, len(started(tmux))-before)
+	if code == 0 || stdout != "" || len(started(tmux)) != before || !strings.Contains(stderr, ".env") || !strings.Contains(stderr, ".gitignore") {
+		t.Errorf("exit %d, stdout %q, stderr %q, new sessions %d; want non-zero naming .env and .gitignore, empty stdout and no session", code, stdout, stderr, len(started(tmux))-before)
 	}
 }
 
