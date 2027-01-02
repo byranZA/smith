@@ -12,7 +12,7 @@ import (
 
 func TestLoopRunHelpExplainsAgentPermissions(t *testing.T) {
 	t.Parallel()
-	help := strings.Join(strings.Fields(loopRunHelp(t)), " ")
+	help := strings.Join(strings.Fields(loopHelp(t, "run")), " ")
 	for _, want := range []string{
 		"Interactive work, unattended work and review request maximum permissions even locally",
 		"Claude uses --permission-mode bypassPermissions",
@@ -29,21 +29,30 @@ func TestLoopRunHelpExplainsAgentPermissions(t *testing.T) {
 	}
 }
 
-func loopRunHelp(t *testing.T) string {
+func TestLoopListHelpExplainsTheDefaultWorkBranch(t *testing.T) {
+	t.Parallel()
+	help := strings.Join(strings.Fields(loopHelp(t, "list")), " ")
+	want := "--branch string the exact work branch name (default: the unique local or origin match by issue number, else smith/<n>-<slug>)"
+	if !strings.Contains(help, want) {
+		t.Errorf("loop list --help = %q, want it to include %q", help, want)
+	}
+}
+
+func loopHelp(t *testing.T, command string) string {
 	t.Helper()
 	root := newRootCmd()
-	root.SetArgs([]string{"loop", "run", "--help"})
+	root.SetArgs([]string{"loop", command, "--help"})
 	var out bytes.Buffer
 	root.SetOut(&out)
 	if err := root.Execute(); err != nil {
-		t.Fatalf("loop run --help: %v", err)
+		t.Fatalf("loop %s --help: %v", command, err)
 	}
 	return out.String()
 }
 
 func TestLoopRunHelpExplainsWhichAgentGetsTheModelOverride(t *testing.T) {
 	t.Parallel()
-	description, flags, _ := strings.Cut(loopRunHelp(t), "Flags:")
+	description, flags, _ := strings.Cut(loopHelp(t, "run"), "Flags:")
 	for _, entry := range []struct {
 		name string
 		got  string
@@ -292,7 +301,7 @@ func TestLoopRunRefusesInvalidSettingsBeforeAnyAgentRuns(t *testing.T) {
 
 func TestLoopRunHelpExplainsWhenCommittedInstructionsTakeEffect(t *testing.T) {
 	t.Parallel()
-	help := strings.Join(strings.Fields(loopRunHelp(t)), " ")
+	help := strings.Join(strings.Fields(loopHelp(t, "run")), " ")
 	if want := "Changes a task commits to these files take effect on the next run."; !strings.Contains(help, want) {
 		t.Errorf("loop run --help omits %q", want)
 	}

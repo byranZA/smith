@@ -374,6 +374,8 @@ the repo has its own: save the output as .smith/prompt.md (work) or
 	}
 }
 
+const loopBranchHelp = "the exact work branch name (default: the unique local or origin match by issue number, else smith/<n>-<slug>)"
+
 // newLoopRunCmd builds `smith loop run <issue>`, which works a spec's tasks,
 // or a single task, with a coding agent, or hands one task to an attached agent
 // with --interactive. Each task is worked in a worktree of its own and landed
@@ -535,7 +537,7 @@ started again.`, "With nobody at the terminal, --interactive refuses at once, na
 	cmd.Flags().IntVar(&limits.MaxIterations, "max-iterations", limits.MaxIterations, "most agent runs the loop makes in all (default: no cap; 0 is no cap)")
 	cmd.Flags().IntVar(&limits.MaxAttempts, "max-attempts", limits.MaxAttempts, "most agent runs each task or review gets (default: 2)")
 	cmd.Flags().BoolVar(&interactive, "interactive", false, "run the next task alone, with the agent attached to this terminal")
-	cmd.Flags().StringVar(&branch, "branch", "", "the exact work branch name (default: the unique local or origin match by issue number, else smith/<n>-<slug>)")
+	cmd.Flags().StringVar(&branch, "branch", "", loopBranchHelp)
 	cmd.Flags().StringVar(&base, "base", "", "the branch on origin a new work branch is cut from (default: origin's default branch)")
 	cmd.Flags().BoolVar(&flags.Stack, "stack", false, "off a box, bring the repo file's stack up before the agent and down at the end, as a box always does")
 	cmd.Flags().BoolVar(&noPush, "no-push", false, "push nothing after each closed task, over the repo file")
@@ -870,7 +872,7 @@ Selection or validation errors stop the preview before it prints a report.
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&branch, "branch", "", "the work branch a run would use, named exactly (default: the spec's or task's smith/<n>-<slug> branch)")
+	cmd.Flags().StringVar(&branch, "branch", "", loopBranchHelp)
 	cmd.Flags().StringVar(&base, "base", "", "the branch on origin a run would cut a new work branch from (default: origin's default branch)")
 	cmd.Flags().IntVar(&limits.MaxIterations, "max-iterations", limits.MaxIterations, "show the settings of a run capped at this many agent runs in all (0 is no cap)")
 	cmd.Flags().IntVar(&limits.MaxAttempts, "max-attempts", limits.MaxAttempts, "show the settings of a run giving each task or review this many agent runs")
