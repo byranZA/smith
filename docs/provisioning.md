@@ -251,9 +251,13 @@ box](./on-box.md) and [the workspace stage](./workspace.md).
 
 Commands smith runs on the box use the box's own default locale. Your ssh config may forward your local `LANG` and `LC_*` (macOS sends `LC_CTYPE=UTF-8`), which the box may not have, and tools such as perl then warn `Setting locale failed`. smith launches `ssh` and `scp` without those variables, so there is nothing to forward. The rest of your ssh config (identities, proxies, host aliases) applies as usual.
 
+### Loop settings
+
+During setup, Smith validates your `~/.smith/loop.yaml` and copies it to `/etc/smith/loop.yaml` on the box. The Smith user owns the copy with permissions `0600`. Setup succeeds without a local loop file and keeps any copy already on the box. Run setup again to refresh the settings for direct runs. A session keeps the settings it checked before starting.
+
 ### Without a blueprint
 
-A setup that names no `--blueprint` still succeeds: the box is provisioned, secured, given smith and registered, and the run exits 0. It is a bare box, with nothing staged in `/etc/smith/` beyond the bootstrap marker and no `~/workspace`. The workspace stage says so rather than leaving you to find out from the marker:
+A setup that names no `--blueprint` still succeeds: the box is provisioned, secured, given smith and registered, and the run exits 0. It is a bare box, with the bootstrap marker and any synced loop file in `/etc/smith/` and no `~/workspace`. The workspace stage says so rather than leaving you to find out from the marker:
 
 ```text
 ▶ workspace

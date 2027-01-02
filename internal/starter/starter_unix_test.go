@@ -12,6 +12,7 @@ import (
 
 	"github.com/byranZA/smith/internal/blueprint"
 	"github.com/byranZA/smith/internal/config"
+	"github.com/byranZA/smith/internal/loopfile"
 	"github.com/byranZA/smith/internal/starter"
 )
 
@@ -53,7 +54,7 @@ func TestHelperScaffoldUnderFileSizeCap(t *testing.T) {
 	}
 
 	home := config.NewHome(dir)
-	_, err := starter.Scaffold(home, blueprint.Git{})
+	_, err := starter.Scaffold(home, blueprint.Git{}, loopfile.Preset{})
 	if err == nil || !strings.Contains(err.Error(), home.PreferencesPath()) {
 		t.Fatalf("Scaffold() err = %v, want an error naming %s", err, home.PreferencesPath())
 	}

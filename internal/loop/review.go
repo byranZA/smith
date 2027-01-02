@@ -24,11 +24,20 @@ type Review struct {
 	Prompt ReviewPrompt
 }
 
-// reviewable reports whether execution is one a review may be run for: a spec
-// or a standalone task, not yet reviewed. A child task run on its own never
-// reviews; its spec's run reviews the whole branch.
+// ReviewBlock explains why the execution cannot be reviewed, or returns an empty string if eligible.
+func ReviewBlock(execution tracker.Execution) string {
+	if execution.Single && !execution.Standalone() {
+		return "child task"
+	}
+	if execution.Reviewed {
+		return "already reviewed"
+	}
+	return ""
+}
+
+// reviewable reports whether execution is eligible for review.
 func reviewable(execution tracker.Execution) bool {
-	return !execution.Reviewed && (!execution.Single || execution.Standalone())
+	return ReviewBlock(execution) == ""
 }
 
 // reviewDue reports whether the run owes execution, whose tasks are sorted as

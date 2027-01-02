@@ -1,5 +1,5 @@
 // Package preset chooses the preset each piece of a loop run's work runs on,
-// from the repo file's presets and roles and the run's flags. It is the one
+// from the loop file's presets and roles and the run's flags. It is the one
 // place that knows ADR-0022's precedence, and it has no side effects.
 package preset
 
@@ -10,13 +10,13 @@ import (
 
 	"github.com/byranZA/smith/internal/agent"
 	"github.com/byranZA/smith/internal/config"
-	"github.com/byranZA/smith/internal/repofile"
+	"github.com/byranZA/smith/internal/loopfile"
 	"github.com/byranZA/smith/internal/tracker"
 )
 
 // Flags are the run flags that choose a preset. A field left empty is unset.
 type Flags struct {
-	// Preset pins the run to one of the repo file's presets by name.
+	// Preset pins the run to one of the loop file's presets by name.
 	Preset string
 	// Agent builds a one-off preset on this agent, inheriting nothing.
 	Agent string
@@ -48,8 +48,7 @@ func (r Resolved) Options() agent.Options {
 	return agent.Options{Model: r.Model.Value, Effort: agent.Effort(r.Effort.Value)}
 }
 
-// UndefinedError reports a preset named by something, such as a role, that
-// the repo file does not define.
+// UndefinedError reports a reference to a preset missing from the loop file.
 type UndefinedError struct {
 	// Name is the preset named.
 	Name string
@@ -59,7 +58,7 @@ type UndefinedError struct {
 
 // Error implements error.
 func (e *UndefinedError) Error() string {
-	return fmt.Sprintf("%s names preset %q, which the repo file does not define", e.By, e.Name)
+	return fmt.Sprintf("%s names preset %q, which the loop file does not define", e.By, e.Name)
 }
 
 // LabelsError reports a task carrying more than one preset: label, since a
@@ -87,9 +86,9 @@ var ErrPresetWithAgent = errors.New("--preset cannot be combined with --agent or
 
 // Choice is the preset choice for one run, built by Choose.
 type Choice struct {
-	file repofile.File
+	file loopfile.File
 	work Resolved
-	// review is the preset the review role runs on, when the repo file sets it.
+	// review is the preset the review role runs on, when the loop file sets it.
 	review    Resolved
 	reviewSet bool
 	// pinned reports whether a run flag chose the preset of every task, over
@@ -98,11 +97,11 @@ type Choice struct {
 	effort string
 }
 
-// Choose builds the run's preset choice from the repo file and the run's
+// Choose builds the run's preset choice from the loop file and the run's
 // flags, refusing an agent flag smith has no adapter for, an effort flag off
 // smith's scale, a preset flag alongside the agent or model flag, and a work
-// role or preset flag naming a preset the repo file lacks.
-func Choose(file repofile.File, flags Flags) (Choice, error) {
+// role or preset flag naming a preset the loop file lacks.
+func Choose(file loopfile.File, flags Flags) (Choice, error) {
 	if flags.Preset != "" && (flags.Agent != "" || flags.Model != "") {
 		return Choice{}, ErrPresetWithAgent
 	}
@@ -114,13 +113,14 @@ func Choose(file repofile.File, flags Flags) (Choice, error) {
 	if _, err := agent.ParseEffort(flags.Effort); err != nil {
 		return Choice{}, fmt.Errorf("--effort: %w", err)
 	}
-	work, err := role(file, repofile.WorkRole)
+	choice := Choice{file: file}
+	work, err := choice.role(loopfile.WorkRole)
 	if err != nil {
 		return Choice{}, err
 	}
 	switch {
 	case flags.Preset != "":
-		work, err = named(file, flags.Preset, "--preset", config.FromFlag)
+		work, err = choice.named(flags.Preset, "--preset", config.FromFlag)
 		if err != nil {
 			return Choice{}, err
 		}
@@ -132,10 +132,9 @@ func Choose(file repofile.File, flags Flags) (Choice, error) {
 	if flags.Effort != "" {
 		work.Effort = flagged(flags.Effort)
 	}
-	choice := Choice{file: file}
 	pinned := flags.Preset != "" || flags.Agent != "" || flags.Model != ""
-	if name, ok := file.Roles[repofile.ReviewRole]; ok {
-		if choice.review, err = named(file, name, "role "+repofile.ReviewRole, config.FromRepoFile); err != nil {
+	if name, ok := file.Roles[loopfile.ReviewRole]; ok {
+		if choice.review, err = choice.named(name, "role "+loopfile.ReviewRole, config.FromLoopFile); err != nil {
 			return Choice{}, err
 		}
 		choice.reviewSet = true
@@ -158,7 +157,7 @@ func Choose(file repofile.File, flags Flags) (Choice, error) {
 }
 
 // Review returns the preset the review role runs on in this run, and false
-// when the repo file does not set the role, which turns the review off.
+// when the loop file does not set the role, which turns the review off.
 func (c Choice) Review() (Resolved, bool) { return c.review, c.reviewSet }
 
 // WithoutReview returns c with the review role unset, as a run that skips the
@@ -183,7 +182,7 @@ func (c Choice) usesLabel(task tracker.Task) bool {
 func (c Choice) Task(task tracker.Task) (Resolved, error) {
 	if !c.usesLabel(task) {
 		if c.work.Agent.Value == "" {
-			return Resolved{}, fmt.Errorf("#%d needs a work agent: set roles.work to a preset in .smith/repo.yaml or pass --agent <name> or --preset <name>", task.Number)
+			return Resolved{}, fmt.Errorf("#%d needs a work agent: set roles.work to a preset in ~/.smith/loop.yaml or pass --agent <name> or --preset <name>", task.Number)
 		}
 		return c.work, nil
 	}
@@ -191,7 +190,7 @@ func (c Choice) Task(task tracker.Task) (Resolved, error) {
 		return Resolved{}, &LabelsError{Task: task.Number, Presets: task.Presets}
 	}
 	name := task.Presets[0]
-	r, err := named(c.file, name, fmt.Sprintf("#%d's label %s", task.Number, label(name)), config.FromTaskLabel)
+	r, err := c.named(name, fmt.Sprintf("#%d's label %s", task.Number, label(name)), config.FromTaskLabel)
 	if err != nil {
 		return Resolved{}, err
 	}
@@ -215,20 +214,18 @@ func (c Choice) Check(execution tracker.Execution) error {
 	return nil
 }
 
-// role resolves the preset the repo file points name at, or the zero value
-// when the role is unset.
-func role(file repofile.File, name string) (Resolved, error) {
-	preset, ok := file.Roles[name]
+// role resolves the named role or returns the zero value when it is unset.
+func (c Choice) role(name string) (Resolved, error) {
+	preset, ok := c.file.Roles[name]
 	if !ok {
 		return Resolved{}, nil
 	}
-	return named(file, preset, "role "+name, config.FromRepoFile)
+	return c.named(preset, "role "+name, config.FromLoopFile)
 }
 
-// named resolves the repo file's preset name, as by chose it, with each
-// setting carrying origin, or refuses a name the repo file does not define.
-func named(file repofile.File, name, by string, origin config.Origin) (Resolved, error) {
-	p, ok := file.Presets[name]
+// named resolves a whole preset, reporting the reference that chose it if it is missing.
+func (c Choice) named(name, by string, origin config.Origin) (Resolved, error) {
+	p, ok := c.file.Presets[name]
 	if !ok {
 		return Resolved{}, &UndefinedError{Name: name, By: by}
 	}

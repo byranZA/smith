@@ -17,6 +17,7 @@ import (
 	"github.com/byranZA/smith/internal/config"
 	"github.com/byranZA/smith/internal/connection"
 	"github.com/byranZA/smith/internal/loop"
+	"github.com/byranZA/smith/internal/loopfile"
 	"github.com/byranZA/smith/internal/prepare"
 	"github.com/byranZA/smith/internal/preset"
 	"github.com/byranZA/smith/internal/repofile"
@@ -59,6 +60,7 @@ type loopWiring struct {
 	home     homeResolver
 	workdir  workdirResolver
 	ssh      connection.Exec
+	stage    connection.Exec
 	version  string
 	skew     skew
 	term     terminal
@@ -105,6 +107,7 @@ func systemLoop() loopWiring {
 		home:     userConfigHome,
 		workdir:  currentDir,
 		ssh:      connection.System(),
+		stage:    connection.System(),
 		version:  resolveVersion(),
 		skew:     operatorSkew(),
 		term:     secret.NewStdTerminal(),
@@ -177,8 +180,7 @@ func (w loopWiring) repo(ctx context.Context) (repofile.Repo, error) {
 	return repo, nil
 }
 
-// onBox reports whether smith is run on a box, where a repo's stack is always
-// on: the box resolver finds a staged tree, as placements do.
+// onBox reports whether smith is running on a box, where a repo's stack is always on.
 func (w loopWiring) onBox(cmd *cobra.Command, verb string, args []string) (bool, error) {
 	if w.box == nil {
 		return false, nil
@@ -186,35 +188,49 @@ func (w loopWiring) onBox(cmd *cobra.Command, verb string, args []string) (bool,
 	_, err := w.box(invocation(cmd, verb, args))
 	var absent *staging.AbsentError
 	if errors.As(err, &absent) {
-		return false, nil
+		provisioned, err := staging.Provisioned(w.root)
+		if err != nil {
+			return false, fmt.Errorf("identify box: %w", err)
+		}
+		return provisioned, nil
 	}
 	return err == nil, err
 }
 
-// settings resolves the loop settings for the repo smith is run from, flags
-// over its repo file over the built-in defaults. A repo with no repo file
-// resolves to the defaults.
-func (w loopWiring) settings(ctx context.Context, flags loop.Flags) (loop.Settings, preset.Choice, error) {
-	repo, err := w.repo(ctx)
-	if err != nil {
-		return loop.Settings{}, preset.Choice{}, fmt.Errorf("resolve loop settings: %w", err)
+// personal reads the synced loop file on a box or the operator's file locally.
+func (w loopWiring) personal(onBox bool) (loopfile.File, error) {
+	if onBox {
+		file, _, err := staging.LoadLoop(w.root)
+		if err != nil {
+			return loopfile.File{}, fmt.Errorf("resolve loop settings: %w", err)
+		}
+		return file, nil
 	}
-	return settingsIn(repo, flags)
+	home, err := w.home()
+	if err != nil {
+		return loopfile.File{}, err
+	}
+	file, err := loopfile.Load(home)
+	if errors.Is(err, os.ErrNotExist) {
+		return loopfile.File{}, fmt.Errorf("%w, run smith init to create it", err)
+	}
+	if err != nil {
+		return loopfile.File{}, fmt.Errorf("resolve loop settings: %w", err)
+	}
+	return file, nil
 }
 
-// settingsIn resolves the loop settings for repo as its checkout holds them,
-// flags over its repo file over the built-in defaults, with the preset choice
-// that picks each task's preset.
-func settingsIn(repo repofile.Repo, flags loop.Flags) (loop.Settings, preset.Choice, error) {
+// repoFile reads the shared settings from the invocation checkout.
+func (w loopWiring) repoFile(ctx context.Context) (repofile.File, error) {
+	repo, err := w.repo(ctx)
+	if err != nil {
+		return repofile.File{}, fmt.Errorf("resolve loop settings: %w", err)
+	}
 	file, err := repofile.Load(repo)
 	if err != nil {
-		return loop.Settings{}, preset.Choice{}, fmt.Errorf("resolve loop settings: %w", err)
+		return repofile.File{}, fmt.Errorf("resolve loop settings: %w", err)
 	}
-	settings, choice, err := loop.ResolveSettings(flags, file)
-	if err != nil {
-		return loop.Settings{}, preset.Choice{}, fmt.Errorf("resolve loop settings: %w", err)
-	}
-	return settings, choice, nil
+	return file, nil
 }
 
 // prompt loads the loop prompt for the repo smith is run from: its ejected
@@ -309,38 +325,65 @@ func lagWarning(branch string, lag workbench.Lag) string {
 	return fmt.Sprintf("smith: warning: work branch %s is %d %s behind origin/%s: merge or rebase origin/%s into it\n", branch, lag.Commits, commits, lag.Base, lag.Base)
 }
 
-// settingsReport shows the work preset first, by name, as a one-off or as unset,
-// followed by its agent, model, effort and the other loop settings. It includes
-// triage labels only when the repo file sets one of them.
-func settingsReport(s loop.Settings) string {
+// presetFields formats each preset setting with its origin or as unset.
+func presetFields(p preset.Resolved) (string, string, string, string) {
+	if p.Origin == "" {
+		return "unset", "unset", "unset", "unset"
+	}
+	model, effort := p.Model, p.Effort
+	model.Value = cmp.Or(model.Value, "the agent's own default")
+	effort.Value = cmp.Or(effort.Value, "the agent's own default")
+	name := config.Value{Value: cmp.Or(p.Name, "one-off"), Origin: p.Origin}
+	return name.String(), p.Agent.String(), model.String(), effort.String()
+}
+
+// presetSummary names a resolved preset and the origin of each agent setting.
+func presetSummary(p preset.Resolved) string {
+	name, agent, model, effort := presetFields(p)
+	return fmt.Sprintf("%s, agent %s, model %s, effort %s", name, agent, model, effort)
+}
+
+// reviewReport shows the reviewer or the reason this execution skips review.
+func reviewReport(s loop.Settings, choices preset.Choice, execution tracker.Execution, interactive bool) string {
+	review, enabled := choices.Review()
+	switch {
+	case s.NoReview:
+		return "off (--no-review)"
+	case !enabled:
+		return "off (built-in default)"
+	case interactive:
+		return "off (--interactive)"
+	}
+	if reason := loop.ReviewBlock(execution); reason != "" {
+		return "off (" + reason + ")"
+	}
+	return presetSummary(review)
+}
+
+// settingsReport shows the work preset, review choice, task overrides and run settings.
+func settingsReport(s loop.Settings, choices preset.Choice, execution tracker.Execution, interactive bool) string {
 	var b strings.Builder
-	for _, setting := range []struct {
-		name  string
-		value config.Value
-	}{
-		{"preset", config.Value{Value: cmp.Or(s.Preset.Name, "one-off"), Origin: s.Preset.Origin}},
-		{"agent", s.Preset.Agent},
-		{"model", s.Preset.Model},
-		{"effort", s.Preset.Effort},
-		{"push", s.Push},
-		{"cap", s.Cap},
-		{"attempts", s.Attempts},
-		{"stack", s.Stack},
-	} {
-		if setting.name == "stack" && setting.value.Value == "" {
-			if s.StackDeclared {
-				fmt.Fprintf(&b, "%-7s off (--stack turns it on)\n", "stack:")
-			}
+	name, agent, model, effort := presetFields(s.Preset)
+	fmt.Fprintf(&b, "preset: %s\nagent:  %s\nmodel:  %s\neffort: %s\n", name, agent, model, effort)
+	fmt.Fprintf(&b, "review: %s\n", reviewReport(s, choices, execution, interactive))
+	for _, task := range loop.Handable(execution, interactive) {
+		if len(task.Presets) == 0 {
 			continue
 		}
-		if setting.value.Origin == "" {
-			fmt.Fprintf(&b, "%-7s unset\n", setting.name+":")
+		overrides, err := choices.Task(task)
+		if err != nil {
+			fmt.Fprintf(&b, "warning: %v\n", err)
 			continue
 		}
-		if setting.value.Value == "" {
-			setting.value.Value = "the agent's own default"
+		if overrides.Origin == config.FromTaskLabel {
+			fmt.Fprintf(&b, "task #%d: %s\n", task.Number, presetSummary(overrides))
 		}
-		fmt.Fprintf(&b, "%-7s %s\n", setting.name+":", setting.value)
+	}
+	fmt.Fprintf(&b, "push:   %s\ncap:    %s\nattempts: %s\n", s.Push, s.Cap, s.Attempts)
+	if s.Stacks() {
+		fmt.Fprintf(&b, "stack:  %s\n", s.Stack)
+	} else if s.StackDeclared {
+		b.WriteString("stack:  off (--stack turns it on)\n")
 	}
 	labels := []struct {
 		name  string
@@ -434,8 +477,13 @@ repos. On a box it can use passwordless sudo and reach other repos and
 provisioned secrets. A worktree offers no isolation. Use a dedicated environment
 with scoped credentials for isolation.
 
-Choose an agent with --agent or a repo preset with --preset. Otherwise each
-task uses its preset:<name> label, then roles.work in .smith/repo.yaml.
+Run smith init to create ~/.smith/loop.yaml on your machine.
+Each relayed run syncs your current loop file to /etc/smith/loop.yaml on the
+box. Direct runs use the last copy synced by setup or relay. Each session
+keeps its own settings from preflight through completion.
+Choose an agent with --agent or a preset with --preset. Otherwise each task
+uses its preset:<name> label, then roles.work. Set roles.review to enable
+review of a completed unattended execution.
 --agent and --preset pin work and any configured review to one preset.
 --model alone pins every task to roles.work and sets the model for both roles.
 Review keeps its agent. --effort alone keeps task labels in effect.
@@ -491,12 +539,22 @@ started again.`, "With nobody at the terminal, --interactive refuses at once, na
 				return reportInvalid(cmd, err)
 			}
 			flags.Stack = flags.Stack || onBox
-			recorder, err := w.recorder(cmd.Context(), inSession)
-			if err != nil {
-				return reportInvalid(cmd, err)
+			l := loop.Loop{Progress: cmd.ErrOrStderr(), Limits: limits, Launcher: w.launcher, Preparer: w.preparer, Hostname: w.hostname, Box: invocation(cmd, "loop run", nil).Box}
+			var personal loopfile.File
+			if inSession {
+				record, openErr := w.openSessionRecord(cmd.Context())
+				if openErr != nil {
+					return reportInvalid(cmd, openErr)
+				}
+				l.Recorder = sessionRecorder{record: record}
+				personal, err = sessionPersonal(record)
+			} else {
+				personal, err = w.personal(onBox)
 			}
-			l := loop.Loop{Recorder: recorder, Progress: cmd.ErrOrStderr(), Limits: limits, Launcher: w.launcher, Preparer: w.preparer, Hostname: w.hostname, Box: invocation(cmd, "loop run", nil).Box}
-			execution, err := w.prepare(cmd, ref, &l, flags, branch, base, interactive)
+			if err != nil {
+				return abort(cmd, l, ref, tracker.Execution{}, interactive, err)
+			}
+			execution, err := w.prepare(cmd, ref, &l, flags, branch, base, interactive, personal)
 			if err != nil {
 				return abort(cmd, l, ref, execution, interactive, err)
 			}
@@ -513,13 +571,13 @@ started again.`, "With nobody at the terminal, --interactive refuses at once, na
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&flags.Preset.Preset, "preset", "", "the repo file's preset to hand every task to, over the work preset")
+	cmd.Flags().StringVar(&flags.Preset.Preset, "preset", "", "the preset to hand every task to, over the work preset")
 	cmd.Flags().StringVar(&flags.Preset.Agent, "agent", "", "the agent to hand each task to, in a one-off preset that takes its model from --model alone")
 	cmd.Flags().StringVar(&flags.Preset.Model, "model", "", "sets the model for work and review. With --agent, both use that agent. Without --agent, pins tasks to roles.work and keeps the review agent")
 	cmd.Flags().StringVar(&flags.Preset.Effort, "effort", "", "how hard the agent thinks (low, medium, high), over the preset's")
 	cmd.Flags().BoolVar(&flags.NoReview, "no-review", false, "skip the review of a complete execution for this run, leaving it unmarked so a later run reviews it")
 	cmd.Flags().IntVar(&limits.MaxIterations, "max-iterations", limits.MaxIterations, "most agent runs the loop makes in all (default: no cap; 0 is no cap)")
-	cmd.Flags().IntVar(&limits.MaxAttempts, "max-attempts", limits.MaxAttempts, "most agent runs one task gets before it is skipped")
+	cmd.Flags().IntVar(&limits.MaxAttempts, "max-attempts", limits.MaxAttempts, "most agent runs each task or review gets (default: 2)")
 	cmd.Flags().BoolVar(&interactive, "interactive", false, "run the next task alone, with the agent attached to this terminal")
 	cmd.Flags().StringVar(&branch, "branch", "", "the work branch, used exactly as named (default: the spec's or task's smith/<n>-<slug> branch)")
 	cmd.Flags().StringVar(&base, "base", "", "the branch on origin a new work branch is cut from (default: origin's default branch)")
@@ -538,10 +596,14 @@ started again.`, "With nobody at the terminal, --interactive refuses at once, na
 // refusal, which may already be reported on cmd, l holds as much as was set
 // up and the execution is what was admitted, if anything, so the run can be
 // aborted. Interactive, it checks only the agent of the task it will hand out.
-func (w loopWiring) prepare(cmd *cobra.Command, ref tracker.Ref, l *loop.Loop, flags loop.Flags, branch, base string, interactive bool) (tracker.Execution, error) {
-	settings, presets, err := w.settings(cmd.Context(), flags)
+func (w loopWiring) prepare(cmd *cobra.Command, ref tracker.Ref, l *loop.Loop, flags loop.Flags, branch, base string, interactive bool, personal loopfile.File) (tracker.Execution, error) {
+	file, err := w.repoFile(cmd.Context())
 	if err != nil {
 		return tracker.Execution{}, err
+	}
+	settings, presets, err := loop.ResolveSettings(flags, file, personal)
+	if err != nil {
+		return tracker.Execution{}, fmt.Errorf("resolve loop settings: %w", err)
 	}
 	if flags.NoReview {
 		_, l.NoReview = presets.Review()
@@ -562,20 +624,7 @@ func (w loopWiring) prepare(cmd *cobra.Command, ref tracker.Ref, l *loop.Loop, f
 	if err != nil {
 		return tracker.Execution{}, err
 	}
-	if resolved, ok := presets.Review(); ok && !interactive && !ejected {
-		allowed, err := loop.AllowsBuiltinReview(resolved.Agent.Value, admitted.execution)
-		if err != nil {
-			return admitted.execution, reportInvalid(cmd, err)
-		}
-		if !allowed {
-			return admitted.execution, reportInvalid(cmd, fmt.Errorf("the review would run on %s, which has no subagents, and the built-in review prompt needs them: "+
-				"eject the review prompt with `smith loop prompt review > .smith/review.md` and point it at a subagent tool, or pass --no-review", resolved.Agent.Value))
-		}
-	}
-	if err := checkPresets(cmd, presets, admitted.execution); err != nil {
-		return admitted.execution, err
-	}
-	if err := installed(cmd, presets, admitted.execution, interactive, w.lookPath); err != nil {
+	if err := checkAgents(cmd, presets, admitted.execution, interactive, ejected, w.lookPath); err != nil {
 		return admitted.execution, err
 	}
 	l.Tracker, l.Presets, l.Prompt = admitted.github, presets, prompt
@@ -616,7 +665,7 @@ func (w loopWiring) prepare(cmd *cobra.Command, ref tracker.Ref, l *loop.Loop, f
 	if err := w.warnOfSignIn(cmd, presets.Work().Agent.Value); err != nil {
 		return admitted.execution, err
 	}
-	if _, err := fmt.Fprint(cmd.OutOrStdout(), settingsReport(settings)); err != nil {
+	if _, err := fmt.Fprint(cmd.OutOrStdout(), settingsReport(settings, presets, admitted.execution, interactive)); err != nil {
 		return admitted.execution, fmt.Errorf("write report: %w", err)
 	}
 	return admitted.execution, nil
@@ -681,10 +730,22 @@ type admission struct {
 	execution tracker.Execution
 }
 
-// installed refuses, reported on cmd, any agent lookPath cannot find among
-// those a run of execution hands tasks to under presets, interactive or not,
-// so a run fails before it starts rather than on the task that needs it.
-func installed(cmd *cobra.Command, presets preset.Choice, execution tracker.Execution, interactive bool, lookPath func(name string) (string, error)) error {
+// checkAgents validates the execution's presets, review prompt compatibility and
+// installation on the execution host before the run starts.
+func checkAgents(cmd *cobra.Command, presets preset.Choice, execution tracker.Execution, interactive, ejected bool, lookPath func(string) (string, error)) error {
+	if err := presets.Check(execution); err != nil {
+		return reportInvalid(cmd, fmt.Errorf("choose the presets of %s: %w", loop.Name(execution), err))
+	}
+	if resolved, ok := presets.Review(); ok && !interactive && !ejected {
+		allowed, err := loop.AllowsBuiltinReview(resolved.Agent.Value, execution)
+		if err != nil {
+			return reportInvalid(cmd, err)
+		}
+		if !allowed {
+			return reportInvalid(cmd, fmt.Errorf("the review would run on %s, which has no subagents, and the built-in review prompt needs them: "+
+				"eject the review prompt with `smith loop prompt review > .smith/review.md` and point it at a subagent tool, or pass --no-review", resolved.Agent.Value))
+		}
+	}
 	names, err := loop.Agents(presets, execution, interactive)
 	if err != nil {
 		return reportInvalid(cmd, fmt.Errorf("choose the agents of %s: %w", loop.Name(execution), err))
@@ -701,7 +762,7 @@ func installed(cmd *cobra.Command, presets preset.Choice, execution tracker.Exec
 // triage labels the repo lacks, and reads and admits the execution ref names
 // through gh, as a run attached to the terminal when interactive. Each refusal is already reported
 // on cmd. Whether its agents are installed is the caller's to check, with
-// installed, against the PATH the run will have.
+// checkAgents, against the PATH the run will have.
 func (w loopWiring) admit(cmd *cobra.Command, ref tracker.Ref, settings loop.Settings, gh tracker.Runner, interactive bool) (admission, error) {
 	github := tracker.NewGitHub(gh, settings.Labels())
 	if err := warnOfLabels(cmd, github, settings); err != nil {
@@ -719,16 +780,6 @@ func (w loopWiring) admit(cmd *cobra.Command, ref tracker.Ref, settings loop.Set
 		return admission{}, reportInvalid(cmd, err)
 	}
 	return admission{github: github, execution: execution}, nil
-}
-
-// checkPresets refuses, reported on cmd, an execution with an open task whose
-// preset presets cannot choose, so a run fails before its work branch is set
-// up or any agent runs.
-func checkPresets(cmd *cobra.Command, presets preset.Choice, execution tracker.Execution) error {
-	if err := presets.Check(execution); err != nil {
-		return reportInvalid(cmd, fmt.Errorf("choose the presets of %s: %w", loop.Name(execution), err))
-	}
-	return nil
 }
 
 // runLoop works execution with l, unattended to completion or, when
@@ -779,7 +830,7 @@ func checkLimits(limits loop.Limits) error {
 
 // newLoopListCmd builds `smith loop list <issue>`, which names the next
 // available task of a spec, or of a single task, and sorts what remains, after
-// the loop settings the repo file resolves to, running no agent and changing
+// the loop settings in force, running no agent and changing
 // nothing in the tracker. Exit 0 once the issue is read, whatever it holds; an
 // issue that cannot be read is reported naming why.
 func newLoopListCmd(w loopWiring) *cobra.Command {
@@ -795,8 +846,9 @@ func newLoopListCmd(w loopWiring) *cobra.Command {
 force, the next task "smith loop run" would hand an agent, and what remains of
 the execution. It also names the work branch and the base branch a run would
 use, derived as "smith loop run" derives them, and creates neither. It changes
-nothing, and exits 0 once the issue is read, whatever it holds. With no work
-preset it reports the agent as unset.
+nothing, and exits 0 once the issue is read, whatever it holds. It shows the
+work and review presets, task overrides and their sources. If the loop file
+is missing, it reports that and still lists the tasks.
 
 ` + exits(0, 1),
 		Example: `  smith loop list 42
@@ -821,9 +873,20 @@ preset it reports the agent as unset.
 			if cmd.Flags().Changed("max-attempts") {
 				flags.MaxAttempts = &limits.MaxAttempts
 			}
-			settings, _, err := w.settings(cmd.Context(), flags)
+			file, err := w.repoFile(cmd.Context())
 			if err != nil {
 				return reportInvalid(cmd, err)
+			}
+			personal, err := w.personal(onBox)
+			var notice string
+			if errors.Is(err, os.ErrNotExist) {
+				notice = fmt.Sprintf("loop file: missing (%v)\n", err)
+			} else if err != nil {
+				return reportInvalid(cmd, err)
+			}
+			settings, choices, err := loop.ResolveSettings(flags, file, personal)
+			if err != nil {
+				return reportInvalid(cmd, fmt.Errorf("resolve loop settings: %w", err))
 			}
 			github := tracker.NewGitHub(w.gh, settings.Labels())
 			number, err := github.Local(cmd.Context(), ref)
@@ -845,7 +908,7 @@ preset it reports the agent as unset.
 			if *asJSON {
 				return writeDocument(cmd.OutOrStdout(), newLoopListDocument(execution, loop.Survey(execution), workBranch))
 			}
-			report := settingsReport(settings) + branchReport(workBranch, workBase) + listReport(execution, loop.Survey(execution))
+			report := notice + settingsReport(settings, choices, execution, false) + branchReport(workBranch, workBase) + listReport(execution, loop.Survey(execution))
 			if _, err := fmt.Fprint(cmd.OutOrStdout(), report); err != nil {
 				return fmt.Errorf("write report: %w", err)
 			}
@@ -855,7 +918,7 @@ preset it reports the agent as unset.
 	cmd.Flags().StringVar(&branch, "branch", "", "the work branch a run would use, named exactly (default: the spec's or task's smith/<n>-<slug> branch)")
 	cmd.Flags().StringVar(&base, "base", "", "the branch on origin a run would cut a new work branch from (default: origin's default branch)")
 	cmd.Flags().IntVar(&limits.MaxIterations, "max-iterations", limits.MaxIterations, "show the settings of a run capped at this many agent runs in all (0 is no cap)")
-	cmd.Flags().IntVar(&limits.MaxAttempts, "max-attempts", limits.MaxAttempts, "show the settings of a run giving each task this many agent runs")
+	cmd.Flags().IntVar(&limits.MaxAttempts, "max-attempts", limits.MaxAttempts, "show the settings of a run giving each task or review this many agent runs")
 	cmd.Flags().BoolVar(&stackFlag, "stack", false, "off a box, show the settings of a run that brings the repo file's stack up, as a box always does")
 	asJSON = addJSONFlag(cmd)
 	return cmd

@@ -3,6 +3,8 @@ package cli
 import (
 	"strings"
 	"testing"
+
+	"github.com/byranZA/smith/internal/config"
 )
 
 func TestLoopListJSONPrintsTheWholeDocumentInSpecOrder(t *testing.T) {
@@ -15,7 +17,9 @@ func TestLoopListJSONPrintsTheWholeDocumentInSpecOrder(t *testing.T) {
 		"47": `{"number":47,"title":"Task 47","state":"OPEN","body":"","labels":[],"blockedBy":{"nodes":[]}}`,
 	}}
 
-	stdout, stderr, code := runLoopListIn(t, loopWiring{gh: gh, launcher: &fakeAgent{gh: gh}, lookPath: onPath}, "#42", "--json")
+	home := config.NewHome(t.TempDir())
+	w := loopWiring{gh: gh, home: func() (config.Home, error) { return home, nil }}
+	stdout, stderr, code := runLoopListIn(t, w, "#42", "--json")
 
 	if code != 0 {
 		t.Fatalf("exit code = %d, want 0 (stderr: %s)", code, stderr)

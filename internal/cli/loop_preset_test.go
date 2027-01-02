@@ -56,7 +56,7 @@ func TestLoopRunRequiresAnAgentForEveryOpenAgentTaskBeforeLaunch(t *testing.T) {
 			}}
 			idle := &idleAgent{}
 			clone := clonedRepo(t)
-			writeRepoFile(t, clone, "repo.yaml", "presets:\n  deep: {agent: codex}\n")
+
 			w := loopWiring{
 				gh:       gh,
 				launcher: idle,
@@ -67,6 +67,7 @@ func TestLoopRunRequiresAnAgentForEveryOpenAgentTaskBeforeLaunch(t *testing.T) {
 				plan:     planIn(clone),
 			}
 
+			w = withLoopFile(t, w, "presets:\n  deep: {agent: codex}\n")
 			_, stderr, code := runLoopRun(t, w, "42", tt.flags...)
 
 			branches := gitIn(t, clone, "branch", "--format=%(refname:short)")
@@ -81,7 +82,7 @@ func TestLoopRunUsesATaskLabelWithoutAWorkRole(t *testing.T) {
 	t.Parallel()
 	gh := &fakeTracker{issues: map[string]string{"42": specJSON(43), "43": presetTask(43, "OPEN", "deep")}}
 	launcher := &recordingAgent{fakeAgent: fakeAgent{gh: gh}}
-	w, _ := repoWith(t, gh, launcher, "presets:\n  deep: {agent: codex}\n")
+	w := loopWith(t, gh, launcher, "presets:\n  deep: {agent: codex}\n")
 	w.lookPath = installedOnly("codex")
 
 	_, stderr, code := runLoopRun(t, w, "42", "--effort", "high")
@@ -110,11 +111,11 @@ func sessionWithWorkLabel(t *testing.T, gh *fakeTracker, tmux *tmuxBox) loopWiri
 	clone := filepath.Join(workspace, "smith", "repo.git")
 	upstream := gitStdout(t, clone, "remote", "get-url", "origin")
 	runGit(t, upstream, "switch", "-c", "smith/42-the-loop")
-	writeRepoFile(t, upstream, "repo.yaml", "labels:\n  agent: go\npresets:\n  deep: {agent: codex}\n")
+	writeRepoFile(t, upstream, "repo.yaml", "labels:\n  agent: go\n")
 	runGit(t, upstream, "add", ".smith")
 	runGit(t, upstream, "commit", "-m", "change agent label")
 	runGit(t, clone, "fetch", "origin", "smith/42-the-loop:refs/heads/smith/42-the-loop")
-	return w
+	return withLoopFile(t, w, "presets:\n  deep: {agent: codex}\n")
 }
 
 func TestLoopRunOnABoxRequiresAnAgentForTheWorkBranchsAgentLabel(t *testing.T) {
@@ -127,7 +128,7 @@ func TestLoopRunOnABoxRequiresAnAgentForTheWorkBranchsAgentLabel(t *testing.T) {
 
 	_, stderr, code := runLoopRun(t, w, "42", "--repo", "smith")
 
-	want := "#43 needs a work agent: set roles.work to a preset in .smith/repo.yaml or pass --agent <name> or --preset <name>"
+	want := "#43 needs a work agent: set roles.work to a preset in ~/.smith/loop.yaml or pass --agent <name> or --preset <name>"
 	if code == 0 || !strings.Contains(stderr, want) || len(tmux.calls) != 0 {
 		t.Errorf("loop run --repo exited %d, stderr %q, tmux %q; want non-zero with %q before session setup", code, stderr, tmux.calls, want)
 	}
@@ -183,7 +184,7 @@ func TestLoopRunRefusesATasksPresetLabelsBeforeSettingUpTheWorkBranch(t *testing
 				"45": presetTask(45, "OPEN", tc.presets...),
 			}}
 			idle := &idleAgent{}
-			w, _ := repoWith(t, gh, idle, opusRepoFile)
+			w := loopWith(t, gh, idle, opusLoopFile)
 			w, benches := countingBench(w)
 
 			_, stderr, code := runLoopRun(t, w, "42", tc.flags...)
@@ -198,7 +199,7 @@ func TestLoopRunRefusesATasksPresetLabelsBeforeSettingUpTheWorkBranch(t *testing
 func TestLoopRunPinnedByAFlagDoesNotCheckTaskPresetLabels(t *testing.T) {
 	gh := &fakeTracker{issues: map[string]string{"42": specJSON(43), "43": presetTask(43, "OPEN", "missing")}}
 	codex := &recordingAgent{fakeAgent: fakeAgent{gh: gh}}
-	w, _ := repoWith(t, gh, codex, opusRepoFile)
+	w := loopWith(t, gh, codex, opusLoopFile)
 
 	_, stderr, code := runLoopRun(t, w, "42", "--preset", "codex")
 
@@ -210,7 +211,7 @@ func TestLoopRunPinnedByAFlagDoesNotCheckTaskPresetLabels(t *testing.T) {
 func TestLoopRunDoesNotCheckAClosedTasksPresetLabel(t *testing.T) {
 	gh := &fakeTracker{issues: map[string]string{"42": specJSON(43, 44), "43": presetTask(43, "CLOSED", "missing"), "44": taskJSON(44, "OPEN", "ready-for-agent")}}
 	claude := &recordingAgent{fakeAgent: fakeAgent{gh: gh}}
-	w, _ := repoWith(t, gh, claude, opusRepoFile)
+	w := loopWith(t, gh, claude, opusLoopFile)
 
 	_, stderr, code := runLoopRun(t, w, "42")
 
@@ -226,21 +227,19 @@ func TestLoopRunOnABoxRefusesATasksPresetLabelsBeforeStartingASession(t *testing
 
 	_, stderr, code := runLoopRun(t, w, "42", "--repo", "smith")
 
-	want := `#43's label preset:missing names preset "missing"`
+	want := `#43's label preset:missing names preset "missing", which the loop file does not define`
 	_, statErr := os.Stat(filepath.Join(workspace, "smith", "worktrees"))
 	if code == 0 || !strings.Contains(stderr, want) || len(tmux.calls) != 0 || !errors.Is(statErr, os.ErrNotExist) {
 		t.Errorf("exit %d, stderr %q, tmux %q, worktrees %v; want non-zero naming %q, no session and no worktree", code, stderr, tmux.calls, statErr, want)
 	}
 }
 
-func TestLoopRunOnABoxChecksTaskPresetsAgainstTheBaseTheBranchIsCutFrom(t *testing.T) {
+func TestLoopRunOnABoxUsesThePersonalPresetForALabelOnANewBranch(t *testing.T) {
 	tmux := &tmuxBox{}
-	gh := &fakeTracker{issues: map[string]string{"42": specJSON(43), "43": presetTask(43, "OPEN", "deep")}}
-	w, workspace := sessionLoop(t, gh, tmux)
-	upstream := gitStdout(t, filepath.Join(workspace, "smith", "repo.git"), "remote", "get-url", "origin")
-	writeRepoFile(t, upstream, "repo.yaml", "presets:\n  deep: {agent: claude, effort: high}\n")
-	runGit(t, upstream, "add", ".smith")
-	runGit(t, upstream, "commit", "-m", "repo file")
+	gh := &fakeTracker{issues: map[string]string{"42": specJSON(43), "43": presetTask(43, "OPEN", "hard")}}
+	w, _ := sessionLoop(t, gh, tmux)
+	w = withLoopFile(t, w, "presets:\n  hard: {agent: codex, effort: high}\n")
+	w.mise = &boxMise{installed: []string{"codex"}}
 
 	_, stderr, code := runLoopRun(t, w, "42", "--repo", "smith")
 
@@ -272,7 +271,7 @@ func TestLoopRunChecksOnlyTheAgentsItsTasksPresetsUse(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			gh := &fakeTracker{issues: map[string]string{"42": specJSON(43), "43": presetTask(43, "OPEN", "codex")}}
 			launched := &recordingAgent{fakeAgent: fakeAgent{gh: gh}}
-			w, _ := repoWith(t, gh, launched, opusRepoFile)
+			w := loopWith(t, gh, launched, opusLoopFile)
 			w.lookPath = installedOnly(tc.installed...)
 
 			_, stderr, code := runLoopRun(t, w, "42", tc.flags...)
@@ -302,7 +301,7 @@ func TestLoopRunRefusesATasksMissingAgentBeforeSettingUpTheWorkBranch(t *testing
 		t.Run(name, func(t *testing.T) {
 			gh := &fakeTracker{issues: map[string]string{"42": specJSON(43, 44), "43": taskJSON(43, "OPEN", "ready-for-agent"), "44": tc.task}}
 			idle := &idleAgent{}
-			w, _ := repoWith(t, gh, idle, opusRepoFile)
+			w := loopWith(t, gh, idle, opusLoopFile)
 			w.lookPath = installedOnly(tc.installed)
 			w, benches := countingBench(w)
 
@@ -326,11 +325,8 @@ func TestLoopRunOnABoxChecksTheAgentsItsTasksPresetsUse(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			tmux := &tmuxBox{}
 			gh := &fakeTracker{issues: map[string]string{"42": specJSON(43), "43": presetTask(43, "OPEN", "codex")}}
-			w, workspace := sessionLoop(t, gh, tmux)
-			upstream := gitStdout(t, filepath.Join(workspace, "smith", "repo.git"), "remote", "get-url", "origin")
-			writeRepoFile(t, upstream, "repo.yaml", opusRepoFile)
-			runGit(t, upstream, "add", ".smith")
-			runGit(t, upstream, "commit", "-m", "repo file")
+			w, _ := sessionLoop(t, gh, tmux)
+			w = withLoopFile(t, w, opusLoopFile)
 			w.mise = &boxMise{installed: tc.installed}
 
 			_, stderr, code := runLoopRun(t, w, "42", "--repo", "smith")
@@ -348,7 +344,7 @@ func TestLoopRunOnABoxChecksTheAgentsItsTasksPresetsUse(t *testing.T) {
 func TestLoopRunRefusesAMissingReviewAgentBeforeSettingUpTheWorkBranch(t *testing.T) {
 	gh := &fakeTracker{issues: map[string]string{"42": specJSON(43), "43": taskJSON(43, "OPEN", "ready-for-agent")}}
 	idle := &idleAgent{}
-	w, _ := repoWith(t, gh, idle, opusRepoFile+"  review: codex\n")
+	w := loopWith(t, gh, idle, opusLoopFile+"  review: codex\n")
 	w.lookPath = installedOnly("claude")
 	w, benches := countingBench(w)
 
@@ -362,19 +358,19 @@ func TestLoopRunRefusesAMissingReviewAgentBeforeSettingUpTheWorkBranch(t *testin
 func TestLoopRunNoReviewSkipsTheReviewAndSaysSo(t *testing.T) {
 	gh := &fakeTracker{issues: map[string]string{"42": specJSON(43), "43": taskJSON(43, "OPEN", "ready-for-agent")}}
 	claude := &recordingAgent{fakeAgent: fakeAgent{gh: gh}}
-	w, _ := repoWith(t, gh, claude, opusRepoFile+"  review: codex\n")
+	w := loopWith(t, gh, claude, opusLoopFile+"  review: codex\n")
 	w.lookPath = installedOnly("claude")
 
 	stdout, stderr, code := runLoopRun(t, w, "42", "--no-review")
 
-	if want := "not reviewed: `--no-review`"; code != 0 || !strings.Contains(stdout, want) || len(claude.commands) != 1 {
-		t.Errorf("exit %d, stdout %q, stderr %q, %d agent runs; want 0, %q and the task alone worked, without codex", code, stdout, stderr, len(claude.commands), want)
+	if code != 0 || !strings.Contains(stdout, "review: off (--no-review)\n") || !strings.Contains(stdout, "not reviewed: `--no-review`") || len(claude.commands) != 1 {
+		t.Errorf("exit %d, stdout %q, stderr %q, %d agent runs, want review off from --no-review and only the task worked", code, stdout, stderr, len(claude.commands))
 	}
 }
 
 func TestLoopRunNoReviewIsRefusedWithInteractiveBeforeAnythingIsRead(t *testing.T) {
 	gh := &fakeTracker{issues: map[string]string{"42": specJSON(43), "43": taskJSON(43, "OPEN", "ready-for-agent")}}
-	w, _ := repoWith(t, gh, &idleAgent{}, opusRepoFile)
+	w, _ := repoWith(t, gh, &idleAgent{}, "push: false\n")
 
 	_, stderr, code := runLoopRun(t, w, "42", "--no-review", "--interactive")
 
@@ -402,14 +398,14 @@ func TestLoopRunRefusesAReviewOnPiWithoutAnEjectedPromptBeforeAnyAgentRuns(t *te
 		file  string
 		flags []string
 	}{
-		{"through roles.review", strings.Replace(opusRepoFile, "presets:\n", piPreset, 1) + "  review: pirev\n", nil},
-		{"through --agent pi", opusRepoFile + "  review: opus\n", []string{"--agent", "pi"}},
+		{"through roles.review", strings.Replace(opusLoopFile, "presets:\n", piPreset, 1) + "  review: pirev\n", nil},
+		{"through --agent pi", opusLoopFile + "  review: opus\n", []string{"--agent", "pi"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			gh := &fakeTracker{issues: map[string]string{"42": specJSON(43), "43": taskJSON(43, "OPEN", "ready-for-agent")}}
 			idle := &idleAgent{}
-			w, _ := repoWith(t, gh, idle, tt.file)
+			w := loopWith(t, gh, idle, tt.file)
 
 			_, stderr, code := runLoopRun(t, w, "42", tt.flags...)
 
@@ -425,8 +421,8 @@ func TestLoopRunSendsPiTheEjectedReviewPrompt(t *testing.T) {
 
 	gh := &fakeTracker{issues: map[string]string{"42": specJSON(43), "43": taskJSON(43, "CLOSED", "ready-for-agent")}}
 	launcher := &recordingAgent{fakeAgent: fakeAgent{gh: gh}}
-	file := strings.Replace(opusRepoFile, "presets:\n", piPreset, 1) + "  review: pirev\nlimits:\n  task_attempts: 1\n"
-	w, _ := repoWith(t, gh, launcher, file)
+	file := strings.Replace(opusLoopFile, "presets:\n", piPreset, 1) + "  review: pirev\n"
+	w := loopWith(t, gh, launcher, file+"limits:\n  task_attempts: 1\n")
 	findings := filepath.Join(t.TempDir(), "review-42.json")
 	w.bench = func(_ context.Context, _ string, req workbench.Request) (loop.Bench, workbench.Lag, error) {
 		return reviewingBench{benchAt: benchAt{branch: workbench.Branch(req.Number, req.Title)}, file: findings}, workbench.Lag{}, nil
@@ -446,22 +442,22 @@ func TestLoopRunInteractiveIgnoresPiReviewCompatibility(t *testing.T) {
 
 	gh := &fakeTracker{issues: map[string]string{"42": specJSON(43), "43": taskJSON(43, "OPEN", "ready-for-agent")}}
 	launcher := &recordingAgent{fakeAgent: fakeAgent{gh: gh}}
-	w, _ := repoWith(t, gh, launcher, opusRepoFile+"  review: opus\n")
+	w := loopWith(t, gh, launcher, opusLoopFile+"  review: opus\n")
 
-	_, stderr, code := runLoopRun(t, w, "42", "--interactive", "--agent", "pi")
+	stdout, stderr, code := runLoopRun(t, w, "42", "--interactive", "--agent", "pi")
 
-	if code != 0 || len(launcher.commands) != 1 || launcher.commands[0].Name != "pi" || !launcher.commands[0].Attached {
-		t.Errorf("loop run --interactive --agent pi exited %d, stderr %q, commands %+v, want one attached pi run", code, stderr, launcher.commands)
+	if code != 0 || !strings.Contains(stdout, "review: off (--interactive)\n") || len(launcher.commands) != 1 || launcher.commands[0].Name != "pi" || !launcher.commands[0].Attached {
+		t.Errorf("loop run --interactive --agent pi exited %d, stdout %q, stderr %q, commands %+v, want review off and one attached pi run", code, stdout, stderr, launcher.commands)
 	}
 }
 
 func TestLoopRunSkipsPiReviewWithNoReview(t *testing.T) {
 	t.Parallel()
 
-	file := strings.Replace(opusRepoFile, "presets:\n", piPreset, 1) + "  review: pirev\n"
+	file := strings.Replace(opusLoopFile, "presets:\n", piPreset, 1) + "  review: pirev\n"
 	gh := &fakeTracker{issues: map[string]string{"42": specJSON(43), "43": taskJSON(43, "OPEN", "ready-for-agent")}}
 	launcher := &recordingAgent{fakeAgent: fakeAgent{gh: gh}}
-	w, _ := repoWith(t, gh, launcher, file)
+	w := loopWith(t, gh, launcher, file)
 
 	_, stderr, code := runLoopRun(t, w, "42", "--no-review")
 
@@ -473,7 +469,7 @@ func TestLoopRunSkipsPiReviewWithNoReview(t *testing.T) {
 func TestLoopRunRefusesAnUnknownPlaceholderInAnEjectedReviewPromptBeforeAnyAgentRuns(t *testing.T) {
 	gh := &fakeTracker{issues: map[string]string{"42": specJSON(43), "43": taskJSON(43, "OPEN", "ready-for-agent")}}
 	idle := &idleAgent{}
-	w, _ := repoWith(t, gh, idle, opusRepoFile)
+	w := loopWith(t, gh, idle, opusLoopFile)
 	ejectReviewPrompt(t, w, "Review {{TASK_NUMBER}}.\n")
 
 	_, stderr, code := runLoopRun(t, w, "42")
@@ -521,7 +517,7 @@ func TestLoopPromptRefusesAnUnknownRoleNamingTheKnownOnes(t *testing.T) {
 }
 
 func TestLoopRunDoesNotRefusePiWhenNoFreshReviewAgentWouldRun(t *testing.T) {
-	file := strings.Replace(opusRepoFile, "presets:\n", piPreset, 1) + "  review: pirev\n"
+	file := strings.Replace(opusLoopFile, "presets:\n", piPreset, 1) + "  review: pirev\n"
 	reviewed := strings.Replace(specJSON(43), `"labels":[`, `"labels":[{"name":"smith:reviewed"},`, 1)
 	tests := []struct {
 		name   string
@@ -534,7 +530,7 @@ func TestLoopRunDoesNotRefusePiWhenNoFreshReviewAgentWouldRun(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			gh := &fakeTracker{issues: tt.issues}
-			w, _ := repoWith(t, gh, &idleAgent{}, file)
+			w := loopWith(t, gh, &idleAgent{}, file)
 
 			_, stderr, _ := runLoopRun(t, w, tt.target)
 
@@ -542,5 +538,49 @@ func TestLoopRunDoesNotRefusePiWhenNoFreshReviewAgentWouldRun(t *testing.T) {
 				t.Errorf("stderr %q; want the run not refused for a missing pi review prompt", stderr)
 			}
 		})
+	}
+}
+
+func TestLoopRunOnABoxHandsTheLabelledTaskToItsPersonalAgentInteractively(t *testing.T) {
+	t.Parallel()
+	gh := &fakeTracker{issues: map[string]string{"42": specJSON(43), "43": presetTask(43, "OPEN", "hard")}}
+	launcher := &recordingAgent{fakeAgent: fakeAgent{gh: gh}}
+	w, _ := repoWith(t, gh, launcher, "")
+	w.box = onABox(t)
+	w = withLoopFile(t, w, "presets: {hard: {agent: claude, model: opus, effort: low}}\n")
+	w.lookPath = installedOnly("claude")
+
+	_, stderr, code := runLoopRun(t, w, "42", "--interactive", "--effort", "high")
+
+	cmds := launcher.commands
+	if code != 0 || len(cmds) != 1 || !cmds[0].Attached || cmds[0].Name != "claude" || !containsRun(cmds[0].Args, []string{"--model", "opus", "--effort", "high"}) {
+		t.Errorf("loop run --interactive --effort high exited %d, stderr %q, commands %+v, want attached claude on opus with high effort", code, stderr, cmds)
+	}
+}
+
+func TestLoopRunOnABoxWithNoReviewNeedsOnlyTheWorker(t *testing.T) {
+	tmux := &tmuxBox{}
+	w, _ := sessionLoop(t, readySpec(), tmux)
+	w = withLoopFile(t, w, opusLoopFile+"  review: codex\n")
+	w.mise = &boxMise{installed: []string{"claude"}}
+
+	_, stderr, code := runLoopRun(t, w, "42", "--repo", "smith", "--no-review")
+
+	if code != 0 || len(started(tmux)) != 1 || !slices.Contains(started(tmux)[0], "--no-review=true") {
+		t.Errorf("loop run --repo smith --no-review exited %d, stderr %q, sessions %q, want a session skipping the unavailable reviewer", code, stderr, started(tmux))
+	}
+}
+
+func TestLoopRunOnABoxChecksThePinnedReviewerBeforeStartingASession(t *testing.T) {
+	tmux := &tmuxBox{}
+	gh := &fakeTracker{issues: map[string]string{"42": specJSON(43), "43": presetTask(43, "OPEN", "missing")}}
+	w, _ := sessionLoop(t, gh, tmux)
+	w = withLoopFile(t, w, piPreset+"  audit: {agent: claude}\nroles: {review: audit}\n")
+	w.mise = &boxMise{installed: []string{"pi"}}
+
+	_, stderr, code := runLoopRun(t, w, "42", "--repo", "smith", "--preset", "pirev")
+
+	if code == 0 || !strings.Contains(stderr, "review would run on pi") || len(tmux.calls) != 0 {
+		t.Errorf("loop run --preset pirev exited %d, stderr %q, tmux %q, want refusal of pi with the built-in review prompt before session setup", code, stderr, tmux.calls)
 	}
 }

@@ -12,8 +12,8 @@ import (
 
 	"github.com/byranZA/smith/internal/agent"
 	"github.com/byranZA/smith/internal/loop"
+	"github.com/byranZA/smith/internal/loopfile"
 	"github.com/byranZA/smith/internal/preset"
-	"github.com/byranZA/smith/internal/repofile"
 	"github.com/byranZA/smith/internal/review"
 	"github.com/byranZA/smith/internal/tracker"
 )
@@ -79,8 +79,8 @@ func (r *reviewer) Launch(ctx context.Context, cmd agent.Command) error {
 func reviewingLoop(t *testing.T, b *board, written string) (loop.Loop, *reviewer) {
 	t.Helper()
 	file := filepath.Join(t.TempDir(), "smith", "review-42.json")
-	choice, err := preset.Choose(repofile.File{
-		Presets: map[string]repofile.Preset{"reviewer": {Agent: "codex", Model: "gpt-5"}},
+	choice, err := preset.Choose(loopfile.File{
+		Presets: map[string]loopfile.Preset{"reviewer": {Agent: "codex", Model: "gpt-5"}},
 		Roles:   map[string]string{"review": "reviewer"},
 	}, preset.Flags{})
 	if err != nil {

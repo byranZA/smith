@@ -1,6 +1,8 @@
 package session_test
 
 import (
+	"context"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,6 +12,60 @@ import (
 	"github.com/byranZA/smith/internal/connection"
 	"github.com/byranZA/smith/internal/session"
 )
+
+// startingTmux holds the first launch just before tmux makes it visible.
+type startingTmux struct {
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (s startingTmux) Run(ctx context.Context, _ string, args []string, _ io.Reader, _, _ io.Writer) error {
+	if args[0] == "has-session" {
+		return errNoSession
+	}
+	select {
+	case <-s.entered:
+		return errNoSession
+	default:
+		close(s.entered)
+	}
+	select {
+	case <-s.release:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func TestOverlappingStartsCannotReplaceTheLaunchingSessionsSnapshot(t *testing.T) {
+	t.Parallel()
+	env := smithEnv(t, &tmuxServer{})
+	dir := startLoop(t, env)
+	tmux := startingTmux{entered: make(chan struct{}), release: make(chan struct{})}
+	env.Tmux = tmux
+	req := session.StartRequest{Repo: "smith", Branch: "spec-42", Command: loopCommand, LoopFile: []byte("roles: {}")}
+	done := make(chan error, 1)
+	go func() {
+		_, err := session.Start(t.Context(), env, req)
+		done <- err
+	}()
+	select {
+	case <-tmux.entered:
+	case err := <-done:
+		t.Fatalf("first start ended before tmux: %v", err)
+	}
+	other := req
+	other.LoopFile = []byte("limits: {agent_runs: 2}")
+	_, err := session.Start(t.Context(), env, other)
+	close(tmux.release)
+	if first := <-done; first != nil || err == nil {
+		t.Fatalf("overlapping starts returned %v and %v, want first to succeed and second refused", first, err)
+	}
+	got, err := openRecord(t, dir).LoopFile()
+	if err != nil || string(got) != "roles: {}" {
+		t.Errorf("launching session's loop file = %q, %v, want original settings", got, err)
+	}
+}
 
 // gitDirOf returns the absolute git dir of the worktree at dir.
 func gitDirOf(t *testing.T, dir string) string {

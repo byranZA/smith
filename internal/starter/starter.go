@@ -1,15 +1,4 @@
-// Package starter scaffolds the operator's config home with starters: a
-// commented preferences file and a commented blueprint, each valid as written
-// and resolving to smith's built-in defaults until the operator uncomments
-// something.
-//
-// The starters are embedded in the binary, because a binary-only install ships
-// nothing else to copy from. They are the blank to fill; the worked examples in
-// the docs are the filled-in reference, and neither is derived from the other.
-//
-// Scaffolding never overwrites. A file already in the config home is the
-// operator's, so it is left byte-for-byte alone — not merged into, not updated
-// — and only the starters that are missing are written.
+// Package starter scaffolds the operator's config home without overwriting existing files.
 package starter
 
 import (
@@ -25,6 +14,7 @@ import (
 
 	"github.com/byranZA/smith/internal/blueprint"
 	"github.com/byranZA/smith/internal/config"
+	"github.com/byranZA/smith/internal/loopfile"
 )
 
 // Blueprint is the name the starter blueprint is written under. It names a
@@ -59,18 +49,13 @@ type Outcome struct {
 	Identity bool
 }
 
-// Scaffold creates the config home at home, as the first write into it always
-// does, then writes each starter whose file is absent. It returns one outcome
-// per starter, preferences first, so the caller can report every file.
-//
-// identity is the git identity to declare in the starter preferences: each
-// value set is written uncommented, and one left empty stays a commented
-// placeholder. An existing preferences file is never updated with it.
-//
-// A write that fails stops scaffolding with an error naming the path and
-// removes the incomplete starter, so the home is still one the operator can
-// run init against again to complete it.
-func Scaffold(home config.Home, identity blueprint.Git) ([]Outcome, error) {
+// Scaffold writes missing preferences, blueprint and loop starters, returning outcomes in that order.
+// It declares identity in new preferences and assigns work to worker in a new loop file when supplied.
+func Scaffold(home config.Home, identity blueprint.Git, worker loopfile.Preset) ([]Outcome, error) {
+	loop, err := loopfile.Starter(worker)
+	if err != nil {
+		return nil, fmt.Errorf("scaffold %s: %w", loopfile.Path(home), err)
+	}
 	if err := config.EnsureHome(home); err != nil {
 		return nil, fmt.Errorf("scaffold config home: %w", err)
 	}
@@ -90,6 +75,7 @@ func Scaffold(home config.Home, identity blueprint.Git) ([]Outcome, error) {
 	}{
 		{home.PreferencesPath(), preferences, declared},
 		{blueprintPath, blueprintStarter, false},
+		{loopfile.Path(home), loop, false},
 	}
 	outcomes := make([]Outcome, 0, len(starters))
 	for _, s := range starters {

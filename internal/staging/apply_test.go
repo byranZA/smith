@@ -128,6 +128,29 @@ func npmrcTree(t *testing.T) Tree {
 	}})
 }
 
+func TestApplyLoopFileAloneOnABareBox(t *testing.T) {
+	t.Parallel()
+	d := newDisk(t)
+	tree := Tree{Loop: File{Path: "/etc/smith/loop.yaml", Bytes: []byte("# starter\n"), Mode: "0600", Owner: "smith:smith"}}
+	d.mustApply(tree)
+	if got := d.read("/etc/smith/loop.yaml"); got != "# starter\n" {
+		t.Errorf("Apply loop file alone saved %q, want the starter", got)
+	}
+}
+
+func TestApplyRefusesAnInvalidLoopFileBeforeReplacingTheSavedCopy(t *testing.T) {
+	t.Parallel()
+	d := newDisk(t)
+	const old = "presets: {main: {agent: codex}}\nroles: {work: main}\n"
+	d.seed("/etc/smith/loop.yaml", old)
+	tree := resolvedTree(t, blueprint.Blueprint{})
+	tree.Loop = File{Path: "/etc/smith/loop.yaml", Bytes: []byte("roles: {work: missing}\n"), Mode: "0600", Owner: "smith:smith"}
+	_, _, err := d.apply(tree)
+	if err == nil || !strings.Contains(err.Error(), "missing") || d.read("/etc/smith/loop.yaml") != old {
+		t.Errorf("Apply invalid loop file returned %v, saved %q, want a refusal and %q", err, d.read("/etc/smith/loop.yaml"), old)
+	}
+}
+
 func TestApplyStagesTheDocumentByteForByteRootOwnedAt0644(t *testing.T) {
 	d := newDisk(t)
 	const document = "# acme\naccess: tailscale\n"
@@ -273,6 +296,27 @@ func TestApplyCreatesNothingOutsideTheStateDirectory(t *testing.T) {
 	}
 }
 
+func TestApplyPartialBundlePreservesPlacements(t *testing.T) {
+	t.Parallel()
+	d := newDisk(t)
+	placement := BoxPlacementPathIn(Root, "/home/smith/.npmrc")
+	d.seed(placement, "old secret")
+	b := Bundle{
+		Dirs: []Dir{{Path: Root, Mode: "0700", Owner: "root:root"}},
+		Files: []File{
+			{Path: LoopPath, Bytes: []byte("# starter\n"), Mode: "0600", Owner: "smith:smith"},
+			{Path: Root + "/extra.yaml", Bytes: []byte("extra\n"), Mode: "0600", Owner: "smith:smith"},
+		},
+	}
+
+	if _, err := Apply(d.root, b, d.owners.own, &strings.Builder{}); err != nil {
+		t.Fatalf("Apply(partial bundle) error = %v", err)
+	}
+	if !d.exists(placement) {
+		t.Errorf("Apply(partial bundle) removed %s, want it preserved", placement)
+	}
+}
+
 func TestApplyPrunesAPlacementRemovedFromTheBlueprint(t *testing.T) {
 	d := newDisk(t)
 	kept := BoxPlacementPathIn(Root, "/home/smith/.gitconfig")
@@ -367,10 +411,23 @@ func TestApplyStopsAtTheFirstFailureLeavingEarlierNewLaterOldAndNothingPruned(t 
 	}
 }
 
-func TestApplyFailsWhenThePlacementsDirectoryCannotBeWalked(t *testing.T) {
+func TestApplyEmptyBundleSucceedsWithoutAPlacementsDirectory(t *testing.T) {
+	t.Parallel()
 	d := newDisk(t)
+	if _, err := Apply(d.root, Bundle{}, d.owners.own, &strings.Builder{}); err != nil {
+		t.Errorf("Apply(empty bundle) error = %v, want success", err)
+	}
+}
 
-	_, err := Apply(d.root, Bundle{}, d.owners.own, &strings.Builder{})
+func TestApplyFailsWhenTheDeclaredPlacementsDirectoryCannotBeWalked(t *testing.T) {
+	t.Parallel()
+	d := newDisk(t)
+	b := Bundle{Dirs: []Dir{{Path: PlacementsDir, Mode: "0700", Owner: "smith:smith"}}}
+	removeDir := func(f *os.File, _ string) error {
+		return os.Remove(f.Name())
+	}
+
+	_, err := Apply(d.root, b, removeDir, &strings.Builder{})
 
 	if err == nil {
 		t.Fatal("Apply() succeeded, want an unwalkable placements directory to be an error, not an empty listing")

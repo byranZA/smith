@@ -1,5 +1,7 @@
 # Agent settings are named presets, chosen by role and by task
 
+> [ADR-0034](./0034-the-operator-owns-the-loop-configuration.md) moves presets, role assignments and run limits from the repo file to the operator’s loop file.
+
 > Amends [ADR-0012](./0012-the-repo-file.md), which gave the repo file one flat `agent`, `model` and `effort`, each overridable on its own.
 >
 > **Amended by [ADR-0025](./0025-the-loop-files-the-reviews-findings.md).** `review` is a second role, off until the repo file names a preset for it. A task's `preset:` label never chooses it.

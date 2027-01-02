@@ -45,6 +45,10 @@ func (f *fakeTracker) Run(_ context.Context, name string, args []string, _ io.Re
 		return f.labelList(stdout, stderr)
 	}
 	if name == "gh" && len(args) > 1 && args[0] == "issue" && args[1] == "comment" {
+		_, err := io.WriteString(stdout, "https://github.com/byranZA/smith/issues/42#issuecomment-1")
+		return err
+	}
+	if name == "gh" && len(args) > 1 && (args[0] == "api" && args[1] == "-X" || args[0] == "issue" && args[1] == "edit") {
 		return nil
 	}
 	if name == "gh" && len(args) > 1 && args[0] == "issue" && args[1] == "list" {
@@ -106,8 +110,7 @@ func inRepo(t *testing.T, w loopWiring) loopWiring {
 		w.workdir = func() (string, error) { return root, nil }
 	}
 	if w.home == nil {
-		home := t.TempDir()
-		w.home = func() (config.Home, error) { return config.NewHome(home), nil }
+		w = withLoopFile(t, w, "")
 	}
 	if w.pusher == nil {
 		w.pusher = (&fakeOrigin{}).at
@@ -179,6 +182,7 @@ const defaultSettings = "preset: unset\n" +
 	"agent:  unset\n" +
 	"model:  unset\n" +
 	"effort: unset\n" +
+	"review: off (built-in default)\n" +
 	"push:   on (built-in default)\n" +
 	"cap:    none (built-in default)\n" +
 	"attempts: 2 (built-in default)\n"
@@ -188,6 +192,7 @@ const claudeSettings = "preset: one-off (flag)\n" +
 	"agent:  claude (flag)\n" +
 	"model:  the agent's own default (flag)\n" +
 	"effort: the agent's own default (flag)\n" +
+	"review: off (built-in default)\n" +
 	"push:   on (built-in default)\n" +
 	"cap:    none (built-in default)\n" +
 	"attempts: 2 (built-in default)\n"
@@ -244,12 +249,17 @@ func TestLoopListNamesEachLabelledTasksPreset(t *testing.T) {
 		"45": `{"number":45,"title":"Task 45","state":"OPEN","body":"","labels":[{"name":"ready-for-agent"},{"name":"preset:deep"}],"blockedBy":{"nodes":[{"number":43,"state":"OPEN"}]}}`,
 	}}
 
-	stdout, stderr, code := runLoopList(t, gh, "42")
+	w := loopWith(t, gh, &idleAgent{}, "presets: {codex: {agent: codex}, deep: {agent: claude}}\n")
+	stdout, stderr, code := runLoopListIn(t, w, "42")
 
 	if code != 0 {
 		t.Fatalf("exit code = %d, want 0 (stderr: %s)", code, stderr)
 	}
-	want := defaultSettings +
+	want := "preset: unset\nagent:  unset\nmodel:  unset\neffort: unset\n" +
+		"review: off (built-in default)\n" +
+		"task #44: codex (task label), agent codex (task label), model the agent's own default (task label), effort the agent's own default (task label)\n" +
+		"task #45: deep (task label), agent claude (task label), model the agent's own default (task label), effort the agent's own default (task label)\n" +
+		"push:   on (built-in default)\ncap:    none (built-in default)\nattempts: 2 (built-in default)\n" +
 		"branch: smith/42-the-loop\nbase:   main\n" +
 		"spec #42 Spec: the loop\n" +
 		"next: #43 Task 43\n" +
@@ -578,6 +588,13 @@ func TestLoopRunFailsNamingTheCauseBeforeAnyAgentRuns(t *testing.T) {
 	}
 }
 
+// loopWith gives the operator a loop file and a checkout with no repo file.
+func loopWith(t *testing.T, gh *fakeTracker, launcher loop.Launcher, content string) loopWiring {
+	t.Helper()
+	w, _ := repoWith(t, gh, launcher, "")
+	return withLoopFile(t, w, content)
+}
+
 // repoWith returns wiring for a git repo whose repo file holds content, and the file's path.
 func repoWith(t *testing.T, gh *fakeTracker, launcher loop.Launcher, content string) (loopWiring, string) {
 	t.Helper()
@@ -745,6 +762,8 @@ func runLoopPrompt(t *testing.T, w loopWiring) (stdout string, code int) {
 
 func TestLoopPromptPrintsTheBuiltInUnfilledEvenWhenTheRepoHasEjected(t *testing.T) {
 	w, _ := repoWith(t, &fakeTracker{}, &idleAgent{}, "")
+	home := config.NewHome(t.TempDir())
+	w.home = func() (config.Home, error) { return home, nil }
 	ejectPrompt(t, w, "Our own prompt for #{{TASK_NUMBER}}.\n")
 
 	stdout, code := runLoopPrompt(t, w)
@@ -783,10 +802,10 @@ func TestRepoInitAndTheLoopLeaveAnEjectedPromptByteForByteUnchanged(t *testing.T
 	content := "Our own prompt: work issue **#{{TASK_NUMBER}} carefully.\n\n"
 	path := ejectPrompt(t, w, content)
 
-	if _, stderr, code := runRepoInit(t, rootOf(t, w), rootOf(t, w), t.TempDir(), "--agent", "claude"); code != 0 {
+	if _, stderr, code := runRepoInit(t, rootOf(t, w), rootOf(t, w), t.TempDir()); code != 0 {
 		t.Fatalf("repo init exit %d, stderr %q", code, stderr)
 	}
-	if _, stderr, code := runLoopRun(t, w, "42"); code != 0 {
+	if _, stderr, code := runLoopRun(t, w, "42", "--agent", "claude"); code != 0 {
 		t.Fatalf("loop run exit %d, stderr %q", code, stderr)
 	}
 
@@ -815,10 +834,15 @@ func TestLoopRunPushesTheWorkBranchFromTheRepoAfterEachClosedTaskByDefault(t *te
 	t.Parallel()
 	gh := &fakeTracker{issues: map[string]string{"42": specJSON(43, 44), "43": taskJSON(43, "OPEN", "ready-for-agent"), "44": taskJSON(44, "OPEN", "ready-for-agent")}}
 	origin := &fakeOrigin{}
-	w, _ := repoWith(t, gh, &fakeAgent{gh: gh}, "")
+	launcher := &recordingAgent{fakeAgent: fakeAgent{gh: gh}}
+	w := loopWith(t, gh, launcher, opusLoopFile)
 	w.pusher = origin.at
 
-	_, stderr, code := runLoopRun(t, w, "42", "--agent", "claude")
+	stdout, stderr, code := runLoopRun(t, w, "42")
+
+	if len(launcher.commands) != 2 || launcher.commands[0].Name != "claude" || !strings.Contains(stdout, "preset: opus (loop file)") {
+		t.Errorf("loop run without a repo file launched %v, stdout %q, want two tasks on opus", launcher.commands, stdout)
+	}
 
 	push := "smith/42-the-loop from " + rootOf(t, w)
 	if want := []string{push, push}; code != 0 || !slices.Equal(origin.pushed, want) {
@@ -927,9 +951,10 @@ func TestLoopRunPushesNothingWhenPushIsOff(t *testing.T) {
 			gh := &fakeTracker{issues: map[string]string{"42": specJSON(43), "43": taskJSON(43, "OPEN", "ready-for-agent")}}
 			origin := &fakeOrigin{}
 			w, _ := repoWith(t, gh, &fakeAgent{gh: gh}, tc.repoFile)
+			w = withLoopFile(t, w, opusLoopFile)
 			w.pusher = origin.at
 
-			stdout, stderr, code := runLoopRun(t, w, "42", append([]string{"--agent", "claude"}, tc.flags...)...)
+			stdout, stderr, code := runLoopRun(t, w, "42", tc.flags...)
 
 			if code != 0 || len(origin.pushed) != 0 || !strings.Contains(stdout, tc.want) {
 				t.Errorf("exit %d, stdout %q, stderr %q, pushed %q; want 0, no push and %q", code, stdout, stderr, origin.pushed, tc.want)

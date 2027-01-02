@@ -194,10 +194,10 @@ func TestHelpAgentsShowsHowToChooseTheStarterPresetAgent(t *testing.T) {
 		t.Fatalf("help agents: %v", err)
 	}
 	for _, want := range []string{
-		"Choose the agent for the starter preset with `--agent`",
+		"Choose the agent for the starter preset with `--agent` when you run `smith init`",
 		"`--model` and `--effort` are optional",
 		"For example, to use Codex",
-		"smith repo init --agent codex\n",
+		"smith init --agent codex\n",
 	} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("smith help agents output:\n%s\nwant it to contain %q", out.String(), want)

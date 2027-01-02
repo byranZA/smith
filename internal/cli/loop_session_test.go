@@ -18,6 +18,7 @@ import (
 	"github.com/byranZA/smith/internal/connection"
 	"github.com/byranZA/smith/internal/hint"
 	"github.com/byranZA/smith/internal/misetrust"
+	"github.com/byranZA/smith/internal/session"
 	"github.com/byranZA/smith/internal/staging"
 	"github.com/byranZA/smith/internal/tracker"
 )
@@ -96,6 +97,81 @@ func started(tmux *tmuxBox) [][]string {
 	return calls
 }
 
+func TestDirectSessionKeepsAnEmptyStarterAcrossASync(t *testing.T) {
+	gh := readySpec()
+	w, workspace := sessionLoop(t, gh, &tmuxBox{})
+	w = withLoopFile(t, w, "")
+	if _, stderr, code := runLoopRun(t, w, "42", "--repo", "smith", "--agent", "codex"); code != 0 {
+		t.Fatalf("loop run --repo exited %d, stderr %q, want success", code, stderr)
+	}
+	w = withLoopFile(t, w, opusLoopFile+"limits: {agent_runs: 5}\n")
+	dir := filepath.Join(workspace, "smith", "worktrees", "smith-42-the-loop")
+	w.workdir = func() (string, error) { return dir, nil }
+	w.lookPath = onPath
+	w.launcher = &fakeAgent{gh: gh}
+	stdout, stderr, code := runLoopRun(t, w, "42", "--branch=smith/42-the-loop", "--in-session", "--agent", "codex")
+	if code != 0 || !strings.Contains(stdout, "cap:    none (built-in default)") {
+		t.Errorf("session root exited %d, stdout %q, stderr %q, want the starter's uncapped run", code, stdout, stderr)
+	}
+}
+
+func TestSessionRootRecordsFailureForAMissingSnapshot(t *testing.T) {
+	tmux := &tmuxBox{}
+	box, workspace := sessionLoop(t, readySpec(), tmux)
+	box = withLoopFile(t, box, opusLoopFile)
+	if _, stderr, code := runLoopRun(t, box, "42", "--repo", "smith"); code != 0 {
+		t.Fatalf("loop run --repo exited %d, stderr %q, want success", code, stderr)
+	}
+	dir := filepath.Join(workspace, "smith", "worktrees", "smith-42-the-loop")
+	record, err := session.OpenRecord(t.Context(), box.git, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := record.Conclude("complete"); err != nil {
+		t.Fatal(err)
+	}
+	box.workdir = func() (string, error) { return dir, nil }
+	box.lookPath = onPath
+	_, stderr, code := runLoopRun(t, box, "42", "--branch=smith/42-the-loop", "--in-session")
+	if code != 1 || !strings.Contains(stderr, "missing session loop file") {
+		t.Errorf("session root exited %d, stderr %q, want missing session loop file", code, stderr)
+	}
+	stopSession(t, box.box, tmux, "smith-smith-42-the-loop")
+	row := listedRow(t, box.box, tmux, "smith-smith-42-the-loop")
+	if got := strings.Join(row[1:], " "); got != "stopped - 0 loop failed" {
+		t.Errorf("session list row = %q, want %q", got, "stopped - 0 loop failed")
+	}
+}
+
+func TestDirectSessionKeepsItsPreflightSettingsAcrossASync(t *testing.T) {
+	tmux := &tmuxBox{}
+	gh := readySpec()
+	w, workspace := sessionLoop(t, gh, tmux)
+	w = withLoopFile(t, w, opusLoopFile)
+	if _, stderr, code := runLoopRun(t, w, "42", "--repo", "smith"); code != 0 {
+		t.Fatalf("loop run --repo exited %d, stderr %q, want success", code, stderr)
+	}
+	w = withLoopFile(t, w, "presets: {main: {agent: codex}}\nroles: {work: main}\n")
+	dir := filepath.Join(workspace, "smith", "worktrees", "smith-42-the-loop")
+	w.workdir = func() (string, error) { return dir, nil }
+	w.lookPath = onPath
+	w.launcher = &fakeAgent{gh: gh}
+	stdout, stderr, code := runLoopRun(t, w, "42", "--branch=smith/42-the-loop", "--in-session")
+	if code != 0 || !strings.Contains(stdout, "preset: opus (loop file)") {
+		t.Errorf("session root exited %d, stdout %q, stderr %q, want preflight preset opus", code, stdout, stderr)
+	}
+}
+
+func TestDirectSessionPreflightsTheSyncedLoopFile(t *testing.T) {
+	tmux := &tmuxBox{}
+	w, _ := sessionLoop(t, readySpec(), tmux)
+	w = withLoopFile(t, w, opusLoopFile+"  review: codex\nlimits: {agent_runs: 5}\n")
+	stdout, stderr, code := runLoopRun(t, w, "42", "--repo", "smith")
+	if code != 0 || !strings.Contains(stdout, "preset: opus (loop file)") || !strings.Contains(stdout, "review: codex (loop file)") || !strings.Contains(stdout, "cap:    5 agent runs (loop file)") || len(started(tmux)) != 1 {
+		t.Errorf("loop run --repo exited %d, stdout %q, stderr %q, sessions %q, want synced opus and cap 5", code, stdout, stderr, started(tmux))
+	}
+}
+
 func TestLoopRunOnABoxStartsASessionWhoseRootProcessIsTheLoop(t *testing.T) {
 	tmux := &tmuxBox{}
 	w, workspace := sessionLoop(t, readySpec(), tmux)
@@ -151,7 +227,9 @@ func TestLoopRunOnABoxNamesTheSessionAndHowToWatchIt(t *testing.T) {
 
 func TestLoopRunOnABoxRelayedNamesTheBoxInTheCommandsItPrints(t *testing.T) {
 	w, _ := sessionLoop(t, readySpec(), &tmuxBox{})
+	w.stage = loopSudo{root: w.root}
 	root := &cobra.Command{Use: "smith", SilenceUsage: true, SilenceErrors: true}
+	root.SetIn(strings.NewReader(`""`))
 	root.PersistentFlags().String(relayedBoxFlag, "", "")
 	root.AddCommand(newLoopCmd(inRepo(t, w)))
 	root.SetArgs([]string{"loop", "run", "42", "--agent", "claude", "--repo", "smith", "--" + relayedBoxFlag, "dev"})
@@ -291,20 +369,20 @@ func TestLoopRunWithoutARepoRunsInTheForegroundAndStartsNoSession(t *testing.T) 
 	}
 }
 
-func TestLoopRunOnABoxResolvesSettingsFromTheFetchedBaseTheBranchIsCutFrom(t *testing.T) {
+func TestLoopRunOnABoxUsesPersonalWorkWithPushFromTheFetchedBase(t *testing.T) {
 	tmux := &tmuxBox{}
 	w, workspace := sessionLoop(t, readySpec(), tmux)
 	upstream := gitStdout(t, filepath.Join(workspace, "smith", "repo.git"), "remote", "get-url", "origin")
-	writeRepoFile(t, upstream, "repo.yaml", "presets:\n  codex: {agent: codex}\nroles:\n  work: codex\n")
+	writeRepoFile(t, upstream, "repo.yaml", "push: false\n")
 	runGit(t, upstream, "add", ".smith")
 	runGit(t, upstream, "commit", "-m", "repo file")
+	w = withLoopFile(t, w, opusLoopFile)
 	w.mise = &boxMise{installed: []string{"claude"}}
 
-	_, stderr, code := runLoopRun(t, w, "42", "--repo", "smith")
+	stdout, stderr, code := runLoopRun(t, w, "42", "--repo", "smith")
 
-	_, statErr := os.Stat(filepath.Join(workspace, "smith", "worktrees"))
-	if code == 0 || !strings.Contains(stderr, "agent codex is not installed") || len(tmux.calls) != 0 || !errors.Is(statErr, os.ErrNotExist) {
-		t.Errorf("exit %d, stderr %q, tmux %q, worktrees %v; want non-zero naming the agent the fetched base sets, no session and no worktree", code, stderr, tmux.calls, statErr)
+	if code != 0 || !strings.Contains(stdout, "preset: opus (loop file)") || !strings.Contains(stdout, "push:   off (repo file)") || len(started(tmux)) != 1 {
+		t.Errorf("loop run --repo exited %d, stdout %q, stderr %q, sessions %q, want personal opus with push off from the fetched base", code, stdout, stderr, started(tmux))
 	}
 }
 
@@ -312,7 +390,8 @@ func TestLoopRunOnABoxResumingACheckoutPreflightsWhatTheCheckoutHolds(t *testing
 	tests := []struct {
 		name, file, content, want string
 	}{
-		{"its repo file", "repo.yaml", "presets:\n  codex: {agent: codex}\nroles:\n  work: codex\n", "agent codex is not installed"},
+		{"personal work agent", "repo.yaml", "push: false\n", "agent codex is not installed"},
+		{"retired repo settings", "repo.yaml", "presets: {hard: {agent: claude}}\n", "move presets to your loop file ~/.smith/loop.yaml"},
 		{"its loop prompt", "prompt.md", "work {{NOPE}}\n", "unknown placeholder {{NOPE}}"},
 	}
 	for _, tc := range tests {
@@ -323,6 +402,7 @@ func TestLoopRunOnABoxResumingACheckoutPreflightsWhatTheCheckoutHolds(t *testing
 			standUp(t, resolve, tmux, "smith", "smith/42-the-loop")
 			stopSession(t, resolve, tmux, "smith-smith-42-the-loop")
 			writeRepoFile(t, filepath.Join(workspace, "smith", "worktrees", "smith-42-the-loop"), tc.file, tc.content)
+			w = withLoopFile(t, w, "presets: {hard: {agent: codex}}\nroles: {work: hard}\n")
 			w.mise = &boxMise{installed: []string{"claude"}}
 			before := len(started(tmux))
 

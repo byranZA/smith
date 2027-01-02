@@ -20,19 +20,16 @@ cannot drift out of the schema:
 - [`docs/examples/adapters/`](./examples/adapters/) — provider adapters on
   their own, explained field by field in [Provider adapters](./providers.md)
 
-They are the filled-in reference. The fastest way in is `smith init`, which
-writes commented **starters** into the config home — `preferences.yaml` and a
-blueprint named `personal` — valid as written and never overwriting a file
-already there. Fill them in, borrowing from the examples, and run
-`smith blueprint check personal`.
+Run `smith init` to create commented starters for `preferences.yaml`, a blueprint named `personal` and your [loop file](./install.md#first-step-smith-init). Smith leaves existing files alone. Fill in the preferences and blueprint using the examples, then run `smith blueprint check personal`.
 
 ## The config home
 
 Everything lives under `~/.smith/`:
 
-```
+```text
 ~/.smith/
   preferences.yaml      # yours, across every box
+  loop.yaml             # your presets, roles and limits across repositories
   blueprints/
     acme.yaml           # selected as `acme`
     prod.yaml
@@ -390,7 +387,7 @@ Both vendors recommend API keys for automation: see [Anthropic's legal and compl
 
 - **A placed codex `auth.json` uses `mode: once`** because codex rewrites the file when it refreshes its token, and `converge` would overwrite that with your stale copy. The cost: setup never replaces the file, so to change it, delete it on the box and run `machine setup` again.
 - **Never place your own machine's login.** A login made for one machine and copied to another is likely to stop working at its first refresh; make the file for the box alone.
-- **A model belongs to its agent.** The repo file names each agent with its model in a [preset](./loop.md#presets-and-roles), and `--agent codex` builds a one-off preset that takes no model from the repo file, so a claude model never reaches codex.
+- **A model belongs to its agent.** Your loop file names each agent with its model in a [preset](./loop.md#presets-and-roles), and `--agent codex` builds a one-off preset that takes no model from the loop file, so a claude model never reaches codex.
 - **Codex ignores `OPENAI_API_KEY`.** Only `CODEX_API_KEY`, with env-key loading on, overrides a stored login, so an `OPENAI_API_KEY` in box `env` does nothing for codex. [OpenAI's CI/CD auth guide](https://learn.chatgpt.com/docs/auth/ci-cd-auth.md) covers the setting.
 - Other adapters, such as `pi`, read their own credential; declare it the same way.
 - smith checks no agent credential. A bad one first shows up when the loop's first agent fails, and the stop report then names `smith machine auth <box> <agent>` if the cause is a sign-in problem.

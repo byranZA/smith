@@ -41,8 +41,7 @@ type pipelineRun struct {
 	smithVersion string
 	// localVersion is the version local smith runs, which every relay declares.
 	localVersion string
-	// staged is the operator's blueprint, resolved before the box was touched.
-	// Nil when the run names no blueprint, which stages and converges nothing.
+	// staged holds the resolved blueprint, the loop file or both.
 	staged *stagedConfig
 
 	// tailnetIP is the tailnet address the access stage established, empty

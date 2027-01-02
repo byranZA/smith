@@ -8,14 +8,14 @@ import (
 	"testing"
 
 	"github.com/byranZA/smith/internal/loop"
+	"github.com/byranZA/smith/internal/loopfile"
 	"github.com/byranZA/smith/internal/preset"
-	"github.com/byranZA/smith/internal/repofile"
 	"github.com/byranZA/smith/internal/tracker"
 )
 
 // presetFile defines one preset each for agy, claude and codex, with the work role on opus.
-var presetFile = repofile.File{
-	Presets: map[string]repofile.Preset{
+var presetFile = loopfile.File{
+	Presets: map[string]loopfile.Preset{
 		"agy":   {Agent: "agy", Model: "example-model", Effort: "medium"},
 		"opus":  {Agent: "claude", Model: "opus"},
 		"codex": {Agent: "codex", Model: "gpt-6.1-sol"},

@@ -220,7 +220,7 @@ verbatim onto the box** at `/etc/smith/blueprint.yaml` so on-box smith reads the
 _Avoid_: manifest (reserved, avoided for the marker), config file, template, profile.
 
 **Config home vs box state vs state home**:
-`~/.smith/` is the **operator's** config home — `blueprints/`, `preferences`, and a gitignored `cache/` holding the box inventory. `/etc/smith/` is a **provisioned box's** state — the marker, the staged blueprint, the staged placement bytes, the staged env, and the staged resolution. Separate locations and roles, same format; they must never share a directory, because one machine could one day hold both. The config home is created by the **first write** into it and never by a read, and its `.gitignore` is appended to rather than rewritten: the file is the operator's. The **state home**, `$XDG_STATE_HOME/smith/` (else `~/.local/state/smith/`), is smith's working state on whatever machine it runs on, such as a non-bare repo's task worktrees: neither config nor rebuildable, and created by the first write into it ([ADR-0021](./docs/adr/0021-task-worktrees-of-a-non-bare-repo-live-in-the-state-home.md)).
+`~/.smith/` is the **operator's** config home — `blueprints/`, `preferences.yaml`, `loop.yaml`, and a gitignored `cache/` holding the box inventory. `/etc/smith/` is a **provisioned box's** state — the marker, the staged blueprint, the staged placement bytes, the staged env, and the staged resolution. Separate locations and roles, same format; they must never share a directory, because one machine could one day hold both. The config home is created by the **first write** into it and never by a read, and its `.gitignore` is appended to rather than rewritten: the file is the operator's. The **state home**, `$XDG_STATE_HOME/smith/` (else `~/.local/state/smith/`), is smith's working state on whatever machine it runs on, such as a non-bare repo's task worktrees: neither config nor rebuildable, and created by the first write into it ([ADR-0021](./docs/adr/0021-task-worktrees-of-a-non-bare-repo-live-in-the-state-home.md)).
 _Avoid_: config dir (ambiguous between them), cache or data dir (for the state home).
 
 **Staged blueprint**:
@@ -257,7 +257,7 @@ pointer is enough to reproduce a box. Optional, like the blueprint itself
 _Avoid_: settings, defaults, user config, global config.
 
 **Starter**:
-A commented config file `smith init` writes into an empty config home — a starter preferences file and a starter blueprint — valid as written and resolving to built-in defaults until the operator uncomments something. Distinct from the **worked examples** in the docs, which are filled in end to end to show the whole surface; a starter is the blank to fill, an example is the filled one to read. Written only where no file exists, never over one. `smith repo init` writes the repo file's starter the same way.
+A valid starting configuration that `smith init` creates for preferences, a blueprint and the **loop file**, leaving existing files untouched. The loop starter leaves work unset unless the operator supplies `--agent`. `smith repo init` creates the **repo file** starter independently.
 _Avoid_: template (reserved for an adapter's command lines), skeleton, default config.
 
 **Resolved configuration**:
@@ -465,11 +465,11 @@ The agent's own account of one attempt at a task, which the loop posts as a comm
 _Avoid_: run report (the stop report holds the run's report), final message, WIP note, summary.
 
 **Limits**:
-The two bounds on an unattended run, each counted in agent runs. The **cap** is the most agent runs one loop run makes, review attempts included, and a run has none unless one is set. The **attempts** are the most agent runs one task, or the review, gets before the loop skips it, two unless set. A repo sets either in its **repo file**, and a flag overrides it for one run ([ADR-0028](./docs/adr/0028-an-unattended-run-has-no-cap-unless-one-is-set.md)).
+The two bounds on an unattended run, each counted in agent runs. The **cap** is the most agent runs one loop run makes, review attempts included, and a run has none unless one is set. The **attempts** are the most agent runs one task, or the review, gets before the loop skips it, two unless set. The operator sets either in the **loop file**, and a flag overrides it for one run ([ADR-0028](./docs/adr/0028-an-unattended-run-has-no-cap-unless-one-is-set.md)).
 _Avoid_: iterations, max iterations, budget.
 
 **Outcome / stop report**:
-How a loop run ended, one of `complete`, `waiting on human`, `attempts exhausted`, `cap reached` (only a run with a cap, see **limits**), `agent broken`, `review failed`, `review incomplete`, `stopped` or `failed`. In a repo with the `review` role on, `complete` means every task is closed and the execution reviewed, unless the run was told not to review. `review failed` says the review agent or its prompt never produced findings the loop could file; `review incomplete` says the tracker failed while the loop was filing them. Once the run's issue is admitted, the loop posts its **stop report**, the outcome and the run's report, as a comment on that issue, so a run is readable from anywhere. A loop-driven session also writes the outcome into its session record, where `session list` shows it under `OUTCOME` ([ADR-0017](./docs/adr/0017-the-loop-starts-its-own-session-on-a-box.md)).
+How a loop run ended, one of `complete`, `waiting on human`, `attempts exhausted`, `cap reached` (only a run with a cap, see **limits**), `agent broken`, `review failed`, `review incomplete`, `stopped` or `failed`. With the `review` role on, `complete` means every task is closed and the execution reviewed, unless the run was told not to review. `review failed` says the review agent or its prompt never produced findings the loop could file; `review incomplete` says the tracker failed while the loop was filing them. Once the run's issue is admitted, the loop posts its **stop report**, the outcome and the run's report, as a comment on that issue, so a run is readable from anywhere. A loop-driven session also writes the outcome into its session record, where `session list` shows it under `OUTCOME` ([ADR-0017](./docs/adr/0017-the-loop-starts-its-own-session-on-a-box.md)).
 _Avoid_: result, status, exit code.
 
 **Triage label**:
@@ -516,16 +516,19 @@ _Avoid_: agent login (the on-box sign-in), API auth.
 smith's own small scale for how hard an agent should think, which each agent adapter translates into its CLI's flag. An adapter whose CLI could not express effort would refuse it by name; all built-in adapters can. A **model**, by contrast, is passed to the agent verbatim, because model names change faster than smith releases.
 _Avoid_: thinking level, reasoning effort (each agent's own name for it).
 
+**Loop file**:
+The operator’s `~/.smith/loop.yaml` defines **presets**, assigns them to **roles** and sets **limits**. Every run requires a snapshot of this file, supplied by the launching machine or taken from the last synced copy for a direct run on a box ([ADR-0034](./docs/adr/0034-the-operator-owns-the-loop-configuration.md)).
+
 **Preset**:
-A named choice of **agent** with an optional **model** and **effort**, chosen as a whole from the **repo file** so the model stays with its agent. An empty or omitted model or effort leaves that choice to the agent, and a **task** may override the **work** role’s preset but never the **review** role’s ([ADR-0022](./docs/adr/0022-presets-and-roles.md)).
+A named choice of **agent** with an optional **model** and **effort**, chosen as a whole from the **loop file** so the model stays with its agent. An empty or omitted model or effort leaves that choice to the agent, and a **task** may override the **work** role’s preset but never the **review** role’s ([ADR-0022](./docs/adr/0022-presets-and-roles.md)).
 _Avoid_: profile (already avoided for the blueprint), persona, tier, agent config.
 
 **Role**:
-A job smith hands to an agent, such as working a task. smith defines the roles, because smith decides when each one runs, and a repo only says which **preset** each one uses. There are two: `work`, which works a task, and `review`, which runs the **review** and is off until the repo file names a preset for it. `work` covers the interactive loop too: being attached to a terminal is a way of running a role, not a role of its own.
+A job Smith hands to an agent. The operator assigns a **preset** to each role in the **loop file**. `work` handles tasks, including interactive work, and `review` enables the optional **review** of an unattended execution.
 _Avoid_: mode, stage, step.
 
 **Repo file**:
-`.smith/repo.yaml` at a repo's root: the repo's own, committed half of smith's configuration, holding what anyone working that repo through smith should share (its **presets** and which one each **role** uses, whether to push, the triage labels, and the prepare command). It is optional and strictly validated. A run flag or task label can choose the work agent over `roles.work`. Smith requires an explicit choice for each task it hands to an agent. It is the one per-repo layer, an amendment to the single config home, and is distinct from both the config home (the operator's) and box state (a box's). Where the repo's `.smith/` *is* the config home, as in a home directory kept in git, smith refuses rather than mixing them ([ADR-0012](./docs/adr/0012-the-repo-file.md)).
+The optional, strictly validated `.smith/repo.yaml` at a repo’s root holds the shared prepare command, stack, triage labels and push policy. Smith refuses to mix the repo’s `.smith/` directory with the operator’s config home when they coincide ([ADR-0012](./docs/adr/0012-the-repo-file.md)).
 _Avoid_: project config, repo config, local config, config file.
 
 **Loop prompt**:
@@ -533,7 +536,7 @@ The prompt the loop hands an agent for one task, with the task filled in through
 _Avoid_: system prompt, template (reserved for an adapter's command lines).
 
 **Review**:
-The loop's last step for an execution: once every task is closed, an agent reads the whole work branch against where it left the base branch, along three axes (does it do what the spec asks, does it follow the repo's standards, is it maintainable), and the loop files what it found as new tasks under the execution's issue, which the same run then works. An execution is reviewed once, never per task and never again after its own fixes. Only unattended runs review, only when the repo file turns the `review` role on, and a child task run on its own never does: its spec's run reviews the whole branch. The review agent never commits and never touches the tracker; it hands back **findings**, and the loop files them, keeping the review comment on the issue as a ledger so a later run on any machine finishes a half-filed review instead of reviewing again ([ADR-0025](./docs/adr/0025-the-loop-files-the-reviews-findings.md)). It is not the human's review of the work branch, which still decides whether and how the work reaches the base branch.
+The loop's last step for an execution: once every task is closed, an agent reads the whole work branch against where it left the base branch, along three axes (does it do what the spec asks, does it follow the repo's standards, is it maintainable), and the loop files what it found as new tasks under the execution's issue, which the same run then works. An execution is reviewed once, never per task and never again after its own fixes. Only unattended runs review, only when the loop file turns the `review` role on, and a child task run on its own never does: its spec's run reviews the whole branch. The review agent never commits and never touches the tracker; it hands back **findings**, and the loop files them, keeping the review comment on the issue as a ledger so a later run on any machine finishes a half-filed review instead of reviewing again ([ADR-0025](./docs/adr/0025-the-loop-files-the-reviews-findings.md)). It is not the human's review of the work branch, which still decides whether and how the work reaches the base branch.
 _Avoid_: code review (the human's), PR review, audit, QA.
 
 **Finding**:

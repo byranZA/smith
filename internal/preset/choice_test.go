@@ -6,13 +6,13 @@ import (
 
 	"github.com/byranZA/smith/internal/agent"
 	"github.com/byranZA/smith/internal/config"
+	"github.com/byranZA/smith/internal/loopfile"
 	"github.com/byranZA/smith/internal/preset"
-	"github.com/byranZA/smith/internal/repofile"
 	"github.com/byranZA/smith/internal/tracker"
 )
 
-var repoFile = repofile.File{
-	Presets: map[string]repofile.Preset{
+var loopFile = loopfile.File{
+	Presets: map[string]loopfile.Preset{
 		"opus":  {Agent: "claude", Model: "opus", Effort: "medium"},
 		"codex": {Agent: "codex", Model: "gpt-6.1-sol", Effort: "high"},
 	},
@@ -20,7 +20,7 @@ var repoFile = repofile.File{
 }
 
 func fromFile(value string) config.Value {
-	return config.Value{Value: value, Origin: config.FromRepoFile}
+	return config.Value{Value: value, Origin: config.FromLoopFile}
 }
 
 func fromFlag(value string) config.Value {
@@ -35,46 +35,46 @@ func TestChooseResolvesTheWorkPreset(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name  string
-		file  repofile.File
+		file  loopfile.File
 		flags preset.Flags
 		want  preset.Resolved
 	}{
 		{
-			name: "the work role's preset in the repo file",
-			file: repoFile,
-			want: preset.Resolved{Name: "opus", Origin: config.FromRepoFile, Agent: fromFile("claude"), Model: fromFile("opus"), Effort: fromFile("medium")},
+			name: "the work role's preset in the loop file",
+			file: loopFile,
+			want: preset.Resolved{Name: "opus", Origin: config.FromLoopFile, Agent: fromFile("claude"), Model: fromFile("opus"), Effort: fromFile("medium")},
 		},
 		{
-			name: "no repo file leaves work unset",
+			name: "no loop file leaves work unset",
 			want: preset.Resolved{},
 		},
 		{
 			name: "presets without a work role leave work unset",
-			file: repofile.File{Presets: repoFile.Presets},
+			file: loopfile.File{Presets: loopFile.Presets},
 			want: preset.Resolved{},
 		},
 		{
 			name: "a preset need not set a model or effort",
-			file: repofile.File{Presets: map[string]repofile.Preset{"plain": {Agent: "codex"}}, Roles: map[string]string{"work": "plain"}},
-			want: preset.Resolved{Name: "plain", Origin: config.FromRepoFile, Agent: fromFile("codex"), Model: fromFile(""), Effort: fromFile("")},
+			file: loopfile.File{Presets: map[string]loopfile.Preset{"plain": {Agent: "codex"}}, Roles: map[string]string{"work": "plain"}},
+			want: preset.Resolved{Name: "plain", Origin: config.FromLoopFile, Agent: fromFile("codex"), Model: fromFile(""), Effort: fromFile("")},
 		},
 		{
-			name:  "the agent flag builds a one-off preset without the repo file's model",
-			file:  repoFile,
+			name:  "the agent flag builds a one-off preset without the loop file's model",
+			file:  loopFile,
 			flags: preset.Flags{Agent: "codex"},
 			want:  preset.Resolved{Origin: config.FromFlag, Agent: fromFlag("codex"), Model: fromFlag(""), Effort: fromFlag("")},
 		},
 		{
 			name:  "the agent and model flags build a one-off preset together",
-			file:  repoFile,
+			file:  loopFile,
 			flags: preset.Flags{Agent: "pi", Model: "sonnet"},
 			want:  preset.Resolved{Origin: config.FromFlag, Agent: fromFlag("pi"), Model: fromFlag("sonnet"), Effort: fromFlag("")},
 		},
 		{
 			name:  "the model flag alone keeps the work preset's agent",
-			file:  repoFile,
+			file:  loopFile,
 			flags: preset.Flags{Model: "sonnet"},
-			want:  preset.Resolved{Name: "opus", Origin: config.FromRepoFile, Agent: fromFile("claude"), Model: fromFlag("sonnet"), Effort: fromFile("medium")},
+			want:  preset.Resolved{Name: "opus", Origin: config.FromLoopFile, Agent: fromFile("claude"), Model: fromFlag("sonnet"), Effort: fromFile("medium")},
 		},
 		{
 			name:  "the model flag alone leaves the agent unset",
@@ -83,25 +83,25 @@ func TestChooseResolvesTheWorkPreset(t *testing.T) {
 		},
 		{
 			name:  "the effort flag changes only the work preset's effort",
-			file:  repoFile,
+			file:  loopFile,
 			flags: preset.Flags{Effort: "low"},
-			want:  preset.Resolved{Name: "opus", Origin: config.FromRepoFile, Agent: fromFile("claude"), Model: fromFile("opus"), Effort: fromFlag("low")},
+			want:  preset.Resolved{Name: "opus", Origin: config.FromLoopFile, Agent: fromFile("claude"), Model: fromFile("opus"), Effort: fromFlag("low")},
 		},
 		{
-			name:  "the preset flag picks one of the repo file's presets",
-			file:  repoFile,
+			name:  "the preset flag picks one of the loop file's presets",
+			file:  loopFile,
 			flags: preset.Flags{Preset: "codex"},
 			want:  preset.Resolved{Name: "codex", Origin: config.FromFlag, Agent: fromFlag("codex"), Model: fromFlag("gpt-6.1-sol"), Effort: fromFlag("high")},
 		},
 		{
 			name:  "the effort flag applies over a pinned preset",
-			file:  repoFile,
+			file:  loopFile,
 			flags: preset.Flags{Preset: "codex", Effort: "low"},
 			want:  preset.Resolved{Name: "codex", Origin: config.FromFlag, Agent: fromFlag("codex"), Model: fromFlag("gpt-6.1-sol"), Effort: fromFlag("low")},
 		},
 		{
 			name:  "the effort flag applies over a one-off preset",
-			file:  repoFile,
+			file:  loopFile,
 			flags: preset.Flags{Agent: "codex", Effort: "low"},
 			want:  preset.Resolved{Origin: config.FromFlag, Agent: fromFlag("codex"), Model: fromFlag(""), Effort: fromFlag("low")},
 		},
@@ -135,11 +135,11 @@ func TestChooseRefusesAnUnknownAgentFlag(t *testing.T) {
 	t.Parallel()
 	flags := preset.Flags{Agent: "cursor"}
 
-	_, err := preset.Choose(repoFile, flags)
+	_, err := preset.Choose(loopFile, flags)
 
 	var unknown *agent.UnknownError
 	if !errors.As(err, &unknown) {
-		t.Errorf("Choose(repo file, %+v) error = %v, want an *agent.UnknownError", flags, err)
+		t.Errorf("Choose(loop file, %+v) error = %v, want an *agent.UnknownError", flags, err)
 	}
 }
 
@@ -147,17 +147,26 @@ func TestChooseRefusesAnEffortFlagOffTheScale(t *testing.T) {
 	t.Parallel()
 	flags := preset.Flags{Effort: "maximum"}
 
-	_, err := preset.Choose(repoFile, flags)
+	_, err := preset.Choose(loopFile, flags)
 
 	var effort *agent.EffortError
 	if !errors.As(err, &effort) {
-		t.Errorf("Choose(repo file, %+v) error = %v, want an *agent.EffortError", flags, err)
+		t.Errorf("Choose(loop file, %+v) error = %v, want an *agent.EffortError", flags, err)
+	}
+}
+
+func TestUndefinedErrorNamesTheLoopFile(t *testing.T) {
+	t.Parallel()
+	err := &preset.UndefinedError{Name: "missing", By: "--preset"}
+	const want = `--preset names preset "missing", which the loop file does not define`
+	if got := err.Error(); got != want {
+		t.Errorf("UndefinedError(%+v).Error() = %q, want %q", *err, got, want)
 	}
 }
 
 func TestChooseRefusesAWorkRoleNamingAnUndefinedPreset(t *testing.T) {
 	t.Parallel()
-	file := repofile.File{Presets: repoFile.Presets, Roles: map[string]string{"work": "missing"}}
+	file := loopfile.File{Presets: loopFile.Presets, Roles: map[string]string{"work": "missing"}}
 
 	_, err := preset.Choose(file, preset.Flags{})
 
@@ -171,11 +180,11 @@ func TestChooseRefusesAPresetFlagNamingAnUndefinedPreset(t *testing.T) {
 	t.Parallel()
 	flags := preset.Flags{Preset: "missing"}
 
-	_, err := preset.Choose(repoFile, flags)
+	_, err := preset.Choose(loopFile, flags)
 
 	var undefined *preset.UndefinedError
 	if !errors.As(err, &undefined) || *undefined != (preset.UndefinedError{Name: "missing", By: "--preset"}) {
-		t.Errorf("Choose(repo file, %+v) error = %v, want --preset naming undefined preset missing", flags, err)
+		t.Errorf("Choose(loop file, %+v) error = %v, want --preset naming undefined preset missing", flags, err)
 	}
 }
 
@@ -185,10 +194,10 @@ func TestChooseRefusesThePresetFlagWithTheAgentOrModelFlag(t *testing.T) {
 		{Preset: "codex", Agent: "claude"},
 		{Preset: "codex", Model: "sonnet"},
 	} {
-		_, err := preset.Choose(repoFile, flags)
+		_, err := preset.Choose(loopFile, flags)
 
 		if !errors.Is(err, preset.ErrPresetWithAgent) {
-			t.Errorf("Choose(repo file, %+v) error = %v, want %v", flags, err, preset.ErrPresetWithAgent)
+			t.Errorf("Choose(loop file, %+v) error = %v, want %v", flags, err, preset.ErrPresetWithAgent)
 		}
 	}
 }
@@ -203,7 +212,7 @@ func TestChoiceTaskResolvesATasksPreset(t *testing.T) {
 	}{
 		{
 			name: "an unlabelled task runs on the work preset",
-			want: preset.Resolved{Name: "opus", Origin: config.FromRepoFile, Agent: fromFile("claude"), Model: fromFile("opus"), Effort: fromFile("medium")},
+			want: preset.Resolved{Name: "opus", Origin: config.FromLoopFile, Agent: fromFile("claude"), Model: fromFile("opus"), Effort: fromFile("medium")},
 		},
 		{
 			name:    "a labelled task runs on its own preset",
@@ -232,10 +241,10 @@ func TestChoiceTaskResolvesATasksPreset(t *testing.T) {
 			name:    "the model flag pins the task to the work preset over its label",
 			flags:   preset.Flags{Model: "sonnet"},
 			presets: []string{"codex"},
-			want:    preset.Resolved{Name: "opus", Origin: config.FromRepoFile, Agent: fromFile("claude"), Model: fromFlag("sonnet"), Effort: fromFile("medium")},
+			want:    preset.Resolved{Name: "opus", Origin: config.FromLoopFile, Agent: fromFile("claude"), Model: fromFlag("sonnet"), Effort: fromFile("medium")},
 		},
 		{
-			name:    "a pinned run ignores a label the repo file does not define",
+			name:    "a pinned run ignores a label the loop file does not define",
 			flags:   preset.Flags{Preset: "codex"},
 			presets: []string{"missing", "opus"},
 			want:    preset.Resolved{Name: "codex", Origin: config.FromFlag, Agent: fromFlag("codex"), Model: fromFlag("gpt-6.1-sol"), Effort: fromFlag("high")},
@@ -244,18 +253,18 @@ func TestChoiceTaskResolvesATasksPreset(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			choice, err := preset.Choose(repoFile, tt.flags)
+			choice, err := preset.Choose(loopFile, tt.flags)
 			if err != nil {
-				t.Fatalf("Choose(repo file, %+v) error = %v", tt.flags, err)
+				t.Fatalf("Choose(loop file, %+v) error = %v", tt.flags, err)
 			}
 			task := tracker.Task{Number: 2, Open: true, Presets: tt.presets}
 
 			got, err := choice.Task(task)
 			if err != nil {
-				t.Fatalf("Choose(repo file, %+v).Task(%+v) error = %v", tt.flags, task, err)
+				t.Fatalf("Choose(loop file, %+v).Task(%+v) error = %v", tt.flags, task, err)
 			}
 			if got != tt.want {
-				t.Errorf("Choose(repo file, %+v).Task(%+v) = %+v, want %+v", tt.flags, task, got, tt.want)
+				t.Errorf("Choose(loop file, %+v).Task(%+v) = %+v, want %+v", tt.flags, task, got, tt.want)
 			}
 		})
 	}
@@ -263,9 +272,9 @@ func TestChoiceTaskResolvesATasksPreset(t *testing.T) {
 
 func TestChoiceTaskRefusesALabelNamingAnUndefinedPreset(t *testing.T) {
 	t.Parallel()
-	choice, err := preset.Choose(repoFile, preset.Flags{})
+	choice, err := preset.Choose(loopFile, preset.Flags{})
 	if err != nil {
-		t.Fatalf("Choose(repo file, no flags) error = %v", err)
+		t.Fatalf("Choose(loop file, no flags) error = %v", err)
 	}
 	task := tracker.Task{Number: 3, Open: true, Presets: []string{"missing"}}
 
@@ -279,9 +288,9 @@ func TestChoiceTaskRefusesALabelNamingAnUndefinedPreset(t *testing.T) {
 
 func TestChoiceTaskRefusesTwoPresetLabels(t *testing.T) {
 	t.Parallel()
-	choice, err := preset.Choose(repoFile, preset.Flags{})
+	choice, err := preset.Choose(loopFile, preset.Flags{})
 	if err != nil {
-		t.Fatalf("Choose(repo file, no flags) error = %v", err)
+		t.Fatalf("Choose(loop file, no flags) error = %v", err)
 	}
 	task := tracker.Task{Number: 3, Open: true, Presets: []string{"opus", "codex"}}
 
@@ -295,9 +304,9 @@ func TestChoiceTaskRefusesTwoPresetLabels(t *testing.T) {
 
 func TestChoiceCheckRefusesAnOpenTaskWhosePresetDoesNotResolve(t *testing.T) {
 	t.Parallel()
-	choice, err := preset.Choose(repoFile, preset.Flags{})
+	choice, err := preset.Choose(loopFile, preset.Flags{})
 	if err != nil {
-		t.Fatalf("Choose(repo file, no flags) error = %v", err)
+		t.Fatalf("Choose(loop file, no flags) error = %v", err)
 	}
 	execution := tracker.Execution{Number: 1, Tasks: []tracker.Task{
 		{Number: 2, Open: true},
@@ -314,7 +323,7 @@ func TestChoiceCheckRefusesAnOpenTaskWhosePresetDoesNotResolve(t *testing.T) {
 
 func TestChoiceCheckAllowsPendingTasksWithoutAnAgent(t *testing.T) {
 	t.Parallel()
-	choice, err := preset.Choose(repofile.File{}, preset.Flags{})
+	choice, err := preset.Choose(loopfile.File{}, preset.Flags{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -329,7 +338,7 @@ func TestChoiceCheckAllowsPendingTasksWithoutAnAgent(t *testing.T) {
 
 func TestChoiceCheckIgnoresPinnedLabelsOnPendingTasksWithoutAWorkRole(t *testing.T) {
 	t.Parallel()
-	file := repofile.File{Presets: repoFile.Presets}
+	file := loopfile.File{Presets: loopFile.Presets}
 	flags := preset.Flags{Model: "sonnet"}
 	choice, err := preset.Choose(file, flags)
 	if err != nil {
@@ -357,9 +366,9 @@ func TestChoiceCheckIgnoresPinnedLabelsOnPendingTasksWithoutAWorkRole(t *testing
 
 func TestChoiceCheckPassesOverAClosedTasksLabel(t *testing.T) {
 	t.Parallel()
-	choice, err := preset.Choose(repoFile, preset.Flags{})
+	choice, err := preset.Choose(loopFile, preset.Flags{})
 	if err != nil {
-		t.Fatalf("Choose(repo file, no flags) error = %v", err)
+		t.Fatalf("Choose(loop file, no flags) error = %v", err)
 	}
 	execution := tracker.Execution{Number: 1, Tasks: []tracker.Task{
 		{Number: 2, Presets: []string{"missing"}},
@@ -374,9 +383,9 @@ func TestChoiceCheckPassesOverAClosedTasksLabel(t *testing.T) {
 func TestChoiceCheckOfAPinnedRunPassesOverEveryLabel(t *testing.T) {
 	t.Parallel()
 	flags := preset.Flags{Agent: "codex"}
-	choice, err := preset.Choose(repoFile, flags)
+	choice, err := preset.Choose(loopFile, flags)
 	if err != nil {
-		t.Fatalf("Choose(repo file, %+v) error = %v", flags, err)
+		t.Fatalf("Choose(loop file, %+v) error = %v", flags, err)
 	}
 	execution := tracker.Execution{Number: 1, Tasks: []tracker.Task{
 		{Number: 2, Open: true, Presets: []string{"missing"}},
@@ -390,21 +399,21 @@ func TestChoiceCheckOfAPinnedRunPassesOverEveryLabel(t *testing.T) {
 
 func TestReviewIsTheReviewRolesPresetAndUnsetWithoutOne(t *testing.T) {
 	t.Parallel()
-	file := repoFile
+	file := loopFile
 	file.Roles = map[string]string{"work": "opus", "review": "codex"}
 
 	with, err := preset.Choose(file, preset.Flags{})
 	if err != nil {
 		t.Fatalf("Choose() error = %v", err)
 	}
-	without, err := preset.Choose(repoFile, preset.Flags{})
+	without, err := preset.Choose(loopFile, preset.Flags{})
 	if err != nil {
 		t.Fatalf("Choose() error = %v", err)
 	}
 
 	got, ok := with.Review()
 	if !ok || got.Name != "codex" || got.Agent != fromFile("codex") {
-		t.Errorf("Review() with roles.review codex = %+v, %v; want preset codex from the repo file", got, ok)
+		t.Errorf("Review() with roles.review codex = %+v, %v; want preset codex from the loop file", got, ok)
 	}
 	if _, ok := without.Review(); ok {
 		t.Error("Review() with no review role = set, want unset")
@@ -413,20 +422,20 @@ func TestReviewIsTheReviewRolesPresetAndUnsetWithoutOne(t *testing.T) {
 
 func TestReviewFollowsThePinningFlagsAndTakesOnlyTheEffortFlagOverItsOwnPreset(t *testing.T) {
 	t.Parallel()
-	file := repoFile
+	file := loopFile
 	file.Roles = map[string]string{"work": "opus", "review": "codex"}
 	tests := []struct {
 		name  string
 		flags preset.Flags
 		want  preset.Resolved
 	}{
-		{"no flags: the review role's preset", preset.Flags{}, preset.Resolved{Name: "codex", Origin: config.FromRepoFile, Agent: fromFile("codex"), Model: fromFile("gpt-6.1-sol"), Effort: fromFile("high")}},
+		{"no flags: the review role's preset", preset.Flags{}, preset.Resolved{Name: "codex", Origin: config.FromLoopFile, Agent: fromFile("codex"), Model: fromFile("gpt-6.1-sol"), Effort: fromFile("high")}},
 		{"--preset pins the review", preset.Flags{Preset: "opus"}, preset.Resolved{Name: "opus", Origin: config.FromFlag, Agent: fromFlag("claude"), Model: fromFlag("opus"), Effort: fromFlag("medium")}},
 		{"--agent pins the review", preset.Flags{Agent: "claude", Model: "sonnet"}, preset.Resolved{Origin: config.FromFlag, Agent: fromFlag("claude"), Model: fromFlag("sonnet"), Effort: fromFlag("")}},
 		{"--agent agy uses its own defaults for review", preset.Flags{Agent: "agy"}, preset.Resolved{Origin: config.FromFlag, Agent: fromFlag("agy"), Model: fromFlag(""), Effort: fromFlag("")}},
-		{"--model alone keeps the review's agent and effort under that model", preset.Flags{Model: "sonnet"}, preset.Resolved{Name: "codex", Origin: config.FromRepoFile, Agent: fromFile("codex"), Model: fromFlag("sonnet"), Effort: fromFile("high")}},
-		{"--model with --effort overrides the review's effort", preset.Flags{Model: "sonnet", Effort: "low"}, preset.Resolved{Name: "codex", Origin: config.FromRepoFile, Agent: fromFile("codex"), Model: fromFlag("sonnet"), Effort: fromFlag("low")}},
-		{"--effort alone keeps the review preset", preset.Flags{Effort: "low"}, preset.Resolved{Name: "codex", Origin: config.FromRepoFile, Agent: fromFile("codex"), Model: fromFile("gpt-6.1-sol"), Effort: fromFlag("low")}},
+		{"--model alone keeps the review's agent and effort under that model", preset.Flags{Model: "sonnet"}, preset.Resolved{Name: "codex", Origin: config.FromLoopFile, Agent: fromFile("codex"), Model: fromFlag("sonnet"), Effort: fromFile("high")}},
+		{"--model with --effort overrides the review's effort", preset.Flags{Model: "sonnet", Effort: "low"}, preset.Resolved{Name: "codex", Origin: config.FromLoopFile, Agent: fromFile("codex"), Model: fromFlag("sonnet"), Effort: fromFlag("low")}},
+		{"--effort alone keeps the review preset", preset.Flags{Effort: "low"}, preset.Resolved{Name: "codex", Origin: config.FromLoopFile, Agent: fromFile("codex"), Model: fromFile("gpt-6.1-sol"), Effort: fromFlag("low")}},
 		{"--preset with --effort pins and sets the effort", preset.Flags{Preset: "opus", Effort: "low"}, preset.Resolved{Name: "opus", Origin: config.FromFlag, Agent: fromFlag("claude"), Model: fromFlag("opus"), Effort: fromFlag("low")}},
 	}
 	for _, tt := range tests {
@@ -444,9 +453,9 @@ func TestReviewFollowsThePinningFlagsAndTakesOnlyTheEffortFlagOverItsOwnPreset(t
 	}
 }
 
-func TestReviewStaysOffWhenFlagsPinTheRunButTheRepoFileSetsNoReviewRole(t *testing.T) {
+func TestReviewStaysOffWhenFlagsPinTheRunButTheLoopFileSetsNoReviewRole(t *testing.T) {
 	t.Parallel()
-	choice, err := preset.Choose(repoFile, preset.Flags{Preset: "codex"})
+	choice, err := preset.Choose(loopFile, preset.Flags{Preset: "codex"})
 	if err != nil {
 		t.Fatalf("Choose() error = %v", err)
 	}
@@ -457,7 +466,7 @@ func TestReviewStaysOffWhenFlagsPinTheRunButTheRepoFileSetsNoReviewRole(t *testi
 
 func TestATaskLabelNeverChoosesTheReviewPreset(t *testing.T) {
 	t.Parallel()
-	file := repoFile
+	file := loopFile
 	file.Roles = map[string]string{"work": "opus", "review": "opus"}
 	choice, err := preset.Choose(file, preset.Flags{})
 	if err != nil {

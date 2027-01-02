@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/byranZA/smith/internal/loopfile"
 )
 
 func TestLoopRunHelpExplainsAgentPermissions(t *testing.T) {
@@ -56,20 +58,17 @@ func TestLoopRunHelpExplainsWhichAgentGetsTheModelOverride(t *testing.T) {
 	}
 }
 
-func TestLoopListReportsAnUntouchedStarterAsClaudeWithItsOwnDefaults(t *testing.T) {
+func TestLoopListReportsTheLoopFilePresetWithItsOwnDefaults(t *testing.T) {
 	gh := &fakeTracker{issues: map[string]string{"42": specJSON(43), "43": taskJSON(43, "CLOSED", "ready-for-agent")}}
-	w, _ := repoWith(t, gh, &idleAgent{}, "")
-	home := t.TempDir()
-	if _, _, code := runRepoInit(t, rootOf(t, w), rootOf(t, w), home, "--agent", "claude"); code != 0 {
-		t.Fatalf("repo init exit %d", code)
-	}
+	w := loopWith(t, gh, &idleAgent{}, "presets: {claude: {agent: claude}}\nroles: {work: claude}\n")
 
 	stdout, stderr, code := runLoopListIn(t, w, "42")
 
-	want := "preset: claude (repo file)\n" +
-		"agent:  claude (repo file)\n" +
-		"model:  the agent's own default (repo file)\n" +
-		"effort: the agent's own default (repo file)\n" +
+	want := "preset: claude (loop file)\n" +
+		"agent:  claude (loop file)\n" +
+		"model:  the agent's own default (loop file)\n" +
+		"effort: the agent's own default (loop file)\n" +
+		"review: off (built-in default)\n" +
 		"push:   on (built-in default)\n" +
 		"cap:    none (built-in default)\n" +
 		"attempts: 2 (built-in default)\n"
@@ -78,16 +77,30 @@ func TestLoopListReportsAnUntouchedStarterAsClaudeWithItsOwnDefaults(t *testing.
 	}
 }
 
+func TestLoopRunReportsTheReviewPresetWithFlagOverrides(t *testing.T) {
+	t.Parallel()
+	gh := readySpec()
+	launcher := &recordingAgent{fakeAgent: fakeAgent{gh: gh}}
+	w := loopWith(t, gh, launcher, opusLoopFile+"  review: codex\n")
+
+	stdout, stderr, code := runLoopRun(t, w, "42", "--effort", "low", "--max-iterations", "1")
+
+	want := "review: codex (loop file), agent codex (loop file), model gpt-6.1-sol (loop file), effort low (flag)\n"
+	if code != 1 || !strings.Contains(stdout, "reached the cap of 1 agent runs") || !strings.Contains(stdout, want) {
+		t.Errorf("loop run exited %d, stdout %q, stderr %q, want %q before stopping at the cap", code, stdout, stderr, want)
+	}
+}
+
 func TestLoopRunReportsEachSettingWithItsOrigin(t *testing.T) {
 	gh := &fakeTracker{issues: map[string]string{"42": specJSON(43), "43": taskJSON(43, "OPEN", "ready-for-agent")}}
 	claude := &recordingAgent{fakeAgent: fakeAgent{gh: gh}}
-	w, _ := repoWith(t, gh, claude, opusRepoFile)
+	w := loopWith(t, gh, claude, opusLoopFile)
 
 	stdout, stderr, code := runLoopRun(t, w, "42", "--effort", "low")
 
-	wantReport := "preset: opus (repo file)\n" +
-		"agent:  claude (repo file)\n" +
-		"model:  opus (repo file)\n" +
+	wantReport := "preset: opus (loop file)\n" +
+		"agent:  claude (loop file)\n" +
+		"model:  opus (loop file)\n" +
 		"effort: low (flag)\n"
 	wantArgs := []string{"--model", "opus", "--effort", "low"}
 	if code != 0 || !strings.HasPrefix(stdout, wantReport) || len(claude.commands) != 1 || !containsRun(claude.commands[0].Args, wantArgs) {
@@ -95,11 +108,16 @@ func TestLoopRunReportsEachSettingWithItsOrigin(t *testing.T) {
 	}
 }
 
-func TestLoopRunFlagOverridesTheRepoFileForOneRunAndLeavesItUnchanged(t *testing.T) {
+func TestLoopRunFlagOverridesTheLoopFileForOneRunAndLeavesItUnchanged(t *testing.T) {
 	gh := &fakeTracker{issues: map[string]string{"42": specJSON(43), "43": taskJSON(43, "OPEN", "ready-for-agent")}}
 	claude := &recordingAgent{fakeAgent: fakeAgent{gh: gh}}
-	content := opusRepoFile
-	w, path := repoWith(t, gh, claude, content)
+	content := opusLoopFile
+	w := loopWith(t, gh, claude, content)
+	home, err := w.home()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := loopfile.Path(home)
 
 	stdout, _, code := runLoopRun(t, w, "42", "--model", "sonnet")
 
@@ -108,11 +126,11 @@ func TestLoopRunFlagOverridesTheRepoFileForOneRunAndLeavesItUnchanged(t *testing
 		t.Fatal(err)
 	}
 	if code != 0 || !strings.Contains(stdout, "model:  sonnet (flag)\n") || len(claude.commands) != 1 || !containsRun(claude.commands[0].Args, []string{"--model", "sonnet"}) || string(after) != content {
-		t.Errorf("exit %d, stdout %q, ran %v, repo file %q; want sonnet from a flag and the repo file unchanged", code, stdout, claude.commands, after)
+		t.Errorf("exit %d, stdout %q, ran %v, loop file %q; want sonnet from a flag and the loop file unchanged", code, stdout, claude.commands, after)
 	}
 }
 
-const opusRepoFile = "presets:\n" +
+const opusLoopFile = "presets:\n" +
 	"  opus:  {agent: claude, model: opus, effort: medium}\n" +
 	"  codex: {agent: codex, model: gpt-6.1-sol, effort: high}\n" +
 	"roles:\n" +
@@ -121,7 +139,7 @@ const opusRepoFile = "presets:\n" +
 func TestLoopRunHandsEachTaskToTheWorkPreset(t *testing.T) {
 	gh := &fakeTracker{issues: map[string]string{"42": specJSON(43, 44), "43": taskJSON(43, "OPEN", "ready-for-agent"), "44": taskJSON(44, "OPEN", "ready-for-agent")}}
 	claude := &recordingAgent{fakeAgent: fakeAgent{gh: gh}}
-	w, _ := repoWith(t, gh, claude, opusRepoFile)
+	w := loopWith(t, gh, claude, opusLoopFile)
 
 	_, stderr, code := runLoopRun(t, w, "42")
 
@@ -132,10 +150,10 @@ func TestLoopRunHandsEachTaskToTheWorkPreset(t *testing.T) {
 	}
 }
 
-func TestLoopRunWithAnAgentFlagRunsAOneOffPresetWithoutTheRepoFilesModel(t *testing.T) {
+func TestLoopRunWithAnAgentFlagRunsAOneOffPresetWithoutTheLoopFilesModel(t *testing.T) {
 	gh := &fakeTracker{issues: map[string]string{"42": specJSON(43), "43": taskJSON(43, "OPEN", "ready-for-agent")}}
 	codex := &recordingAgent{fakeAgent: fakeAgent{gh: gh}}
-	w, _ := repoWith(t, gh, codex, opusRepoFile)
+	w := loopWith(t, gh, codex, opusLoopFile)
 
 	stdout, stderr, code := runLoopRun(t, w, "42", "--agent", "codex")
 
@@ -152,7 +170,7 @@ func TestLoopRunWithAnAgentFlagRunsAOneOffPresetWithoutTheRepoFilesModel(t *test
 func TestLoopRunWithAgentAndModelFlagsRunsAOneOffPresetOfBoth(t *testing.T) {
 	gh := &fakeTracker{issues: map[string]string{"42": specJSON(43), "43": taskJSON(43, "OPEN", "ready-for-agent")}}
 	pi := &recordingAgent{fakeAgent: fakeAgent{gh: gh}}
-	w, _ := repoWith(t, gh, pi, opusRepoFile)
+	w := loopWith(t, gh, pi, opusLoopFile)
 
 	_, stderr, code := runLoopRun(t, w, "42", "--agent", "pi", "--model", "sonnet")
 
@@ -164,7 +182,7 @@ func TestLoopRunWithAgentAndModelFlagsRunsAOneOffPresetOfBoth(t *testing.T) {
 func TestLoopRunWithAModelFlagAloneKeepsTheWorkPresetsAgentAndEffort(t *testing.T) {
 	gh := &fakeTracker{issues: map[string]string{"42": specJSON(43), "43": taskJSON(43, "OPEN", "ready-for-agent")}}
 	claude := &recordingAgent{fakeAgent: fakeAgent{gh: gh}}
-	w, _ := repoWith(t, gh, claude, opusRepoFile)
+	w := loopWith(t, gh, claude, opusLoopFile)
 
 	_, stderr, code := runLoopRun(t, w, "42", "--model", "sonnet")
 
@@ -177,7 +195,7 @@ func TestLoopRunWithAModelFlagAloneKeepsTheWorkPresetsAgentAndEffort(t *testing.
 func TestLoopRunWithNoModelGivesTheAgentNone(t *testing.T) {
 	gh := &fakeTracker{issues: map[string]string{"42": specJSON(43), "43": taskJSON(43, "OPEN", "ready-for-agent")}}
 	claude := &recordingAgent{fakeAgent: fakeAgent{gh: gh}}
-	w, _ := repoWith(t, gh, claude, "")
+	w := loopWith(t, gh, claude, "")
 
 	_, _, code := runLoopRun(t, w, "42", "--agent", "claude")
 
@@ -189,7 +207,7 @@ func TestLoopRunWithNoModelGivesTheAgentNone(t *testing.T) {
 func TestLoopRunWithAPresetFlagHandsEveryTaskToThatPreset(t *testing.T) {
 	gh := &fakeTracker{issues: map[string]string{"42": specJSON(43, 44), "43": taskJSON(43, "OPEN", "ready-for-agent"), "44": taskJSON(44, "OPEN", "ready-for-agent")}}
 	codex := &recordingAgent{fakeAgent: fakeAgent{gh: gh}}
-	w, _ := repoWith(t, gh, codex, opusRepoFile)
+	w := loopWith(t, gh, codex, opusLoopFile)
 
 	stdout, stderr, code := runLoopRun(t, w, "42", "--preset", "codex")
 
@@ -212,7 +230,7 @@ func TestLoopRunWithPresetAndEffortFlagsRunsThePresetAtThatEffort(t *testing.T) 
 		"  deep: {agent: claude, model: sonnet, effort: high}\n" +
 		"roles:\n" +
 		"  work: opus\n"
-	w, _ := repoWith(t, gh, claude, file)
+	w := loopWith(t, gh, claude, file)
 
 	stdout, stderr, code := runLoopRun(t, w, "42", "--preset", "deep", "--effort", "low")
 
@@ -222,29 +240,42 @@ func TestLoopRunWithPresetAndEffortFlagsRunsThePresetAtThatEffort(t *testing.T) 
 	}
 }
 
+func TestLoopRunRefusesRetiredFlatAgentKeyInTheRepoFile(t *testing.T) {
+	t.Parallel()
+
+	gh := readySpec()
+	idle := &idleAgent{}
+	w, _ := repoWith(t, gh, idle, "push: true\nagent: codex\n")
+
+	_, stderr, code := runLoopRun(t, w, "42")
+
+	if code == 0 || !strings.Contains(stderr, "line 2") || !strings.Contains(stderr, "agent is set in a preset now") || !strings.Contains(stderr, "Model and effort are optional") || !strings.Contains(stderr, "presets: {main: {agent: codex}}") || !strings.Contains(stderr, "roles: {work: main}") || idle.runs != 0 || len(gh.ran) != 0 {
+		t.Errorf("loop run exited %d, stderr %q, launches %d, gh ran %v, want the flat agent key rejected with preset guidance before preflight", code, stderr, idle.runs, gh.ran)
+	}
+}
+
 func TestLoopRunRefusesInvalidSettingsBeforeAnyAgentRuns(t *testing.T) {
 	for name, tc := range map[string]struct {
-		repoFile string
+		loopFile string
 		flags    []string
 		want     []string
 	}{
-		"unknown key":             {"push: true\n\nmodle: opus\n", nil, []string{"modle", "line 3"}},
-		"flat agent key":          {"push: true\nagent: codex\n", nil, []string{"line 2", "agent is set in a preset now", "Model and effort are optional", "presets: {main: {agent: codex}}", "roles: {work: main}"}},
-		"unknown agent":           {"presets:\n  g: {agent: gemini}\n", nil, []string{"line 2", `"gemini"`, "known agents are agy, claude, codex, pi"}},
+		"unknown key":             {"# starter\n\nmodle: opus\n", []string{"--agent", "codex"}, []string{"loop.yaml", "modle", "line 3"}},
+		"unknown agent":           {"presets:\n  g: {agent: gemini}\n", []string{"--agent", "codex"}, []string{"loop.yaml", "line 2", `"gemini"`, "known agents are agy, claude, codex, pi"}},
 		"malformed name":          {"presets:\n  Fast: {agent: claude}\n", nil, []string{"line 2", `preset name "Fast"`}},
 		"unknown role":            {"presets:\n  opus: {agent: claude}\nroles:\n  audit: opus\n", nil, []string{"line 4", `smith has no role "audit"`, "work, review"}},
 		"undefined review preset": {"roles:\n  review: missing\n", nil, []string{"line 2", `role review names preset "missing"`}},
-		"undefined preset":        {"roles:\n  work: missing\n", nil, []string{"line 2", `role work names preset "missing"`}},
+		"undefined preset":        {"roles:\n  work: missing\n", []string{"--agent", "codex"}, []string{"loop.yaml", "line 2", `role work names preset "missing"`}},
 		"unknown agent flag":      {"", []string{"--agent", "gemini"}, []string{"--agent", `"gemini"`}},
 		"effort off scale":        {"", []string{"--effort", "extreme"}, []string{`"extreme"`, "low, medium, high"}},
-		"undefined preset flag":   {opusRepoFile, []string{"--preset", "missing"}, []string{`--preset names preset "missing"`}},
-		"preset and agent flags":  {opusRepoFile, []string{"--preset", "codex", "--agent", "claude"}, []string{"--preset", "--agent", "a preset already names its agent and model"}},
-		"preset and model flags":  {opusRepoFile, []string{"--preset", "codex", "--model", "sonnet"}, []string{"--preset", "--model", "a preset already names its agent and model"}},
+		"undefined preset flag":   {opusLoopFile, []string{"--preset", "missing"}, []string{`--preset names preset "missing"`}},
+		"preset and agent flags":  {opusLoopFile, []string{"--preset", "codex", "--agent", "claude"}, []string{"--preset", "--agent", "a preset already names its agent and model"}},
+		"preset and model flags":  {opusLoopFile, []string{"--preset", "codex", "--model", "sonnet"}, []string{"--preset", "--model", "a preset already names its agent and model"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			gh := &fakeTracker{issues: map[string]string{"42": specJSON(43), "43": taskJSON(43, "OPEN", "ready-for-agent")}}
 			idle := &idleAgent{}
-			w, _ := repoWith(t, gh, idle, tc.repoFile)
+			w := loopWith(t, gh, idle, tc.loopFile)
 
 			_, stderr, code := runLoopRun(t, w, "42", tc.flags...)
 

@@ -17,10 +17,11 @@ Pick a small, open issue such as “Fix the broken install link”. Give it the 
 ```sh
 smith version
 gh auth status
+smith init
 smith loop list 42
 ```
 
-Look for your issue on the `next:` line. This preview creates no branches and starts no agent. If you see `agent:  unset`, the next command supplies it for this run.
+Look for your issue on the `next:` line. This preview creates no branches and starts no agent. `smith init` creates the required loop file if it is missing. The next command chooses the agent for this run.
 
 **Interactive work, unattended work and review request maximum permissions.** Upgrading smith can remove individual command approvals even on your personal machine. The agent can reach your files, credentials and other repos. For isolation, run the whole loop in a dedicated container, VM or machine with scoped credentials.
 
@@ -36,7 +37,7 @@ When the issue closes, use `git branch --list 'smith/*'` to find the work branch
 git diff main...smith/42-fix-the-broken-install-link
 ```
 
-If the issue stays open, the changes remain in the task worktree. Repeat the interactive run to continue. To share agent settings with your team, [create a repo file](docs/loop.md#the-repo-file).
+If the issue stays open, the changes remain in the task worktree. Repeat the interactive run to continue. To choose your default agent and an optional reviewer, [set roles in your loop file](docs/loop.md#presets-and-roles).
 
 ## Work through a feature
 

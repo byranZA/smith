@@ -16,8 +16,8 @@ import (
 
 	"github.com/byranZA/smith/internal/agent"
 	"github.com/byranZA/smith/internal/loop"
+	"github.com/byranZA/smith/internal/loopfile"
 	"github.com/byranZA/smith/internal/preset"
-	"github.com/byranZA/smith/internal/repofile"
 	"github.com/byranZA/smith/internal/tracker"
 )
 
@@ -431,7 +431,7 @@ func TestRunGoesByTheTrackerWhenAnAgentExitsWithAFailure(t *testing.T) {
 
 func loopOn(t *testing.T, b *board, launcher loop.Launcher) loop.Loop {
 	t.Helper()
-	choice, err := preset.Choose(repofile.File{Presets: map[string]repofile.Preset{"default": {Agent: "claude"}}, Roles: map[string]string{"work": "default"}}, preset.Flags{})
+	choice, err := preset.Choose(loopfile.File{Presets: map[string]loopfile.Preset{"default": {Agent: "claude"}}, Roles: map[string]string{"work": "default"}}, preset.Flags{})
 	if err != nil {
 		t.Fatalf("Choose(claude work preset, no flags) error = %v", err)
 	}
@@ -479,7 +479,7 @@ func (f failing) Launch(ctx context.Context, cmd agent.Command) error {
 func TestRunAsksEveryAgentRunForTheModelAndEffort(t *testing.T) {
 	b := &board{tasks: []tracker.Task{agentTask(43)}}
 	l := loopOn(t, b, b)
-	file := repofile.File{Presets: map[string]repofile.Preset{"opus": {Agent: "claude", Model: "opus", Effort: "high"}}, Roles: map[string]string{"work": "opus"}}
+	file := loopfile.File{Presets: map[string]loopfile.Preset{"opus": {Agent: "claude", Model: "opus", Effort: "high"}}, Roles: map[string]string{"work": "opus"}}
 	choice, err := preset.Choose(file, preset.Flags{})
 	if err != nil {
 		t.Fatalf("Choose(%+v, no flags) error = %v", file, err)
