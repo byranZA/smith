@@ -555,81 +555,69 @@ started again.`, "With nobody at the terminal, --interactive refuses at once, na
 // up and the execution is what was admitted, if anything, so the run can be
 // aborted. Interactive, it checks only the agent of the task it will hand out.
 func (w loopWiring) prepare(cmd *cobra.Command, ref tracker.Ref, l *loop.Loop, flags loop.Flags, branch, base string, interactive bool, personal loopfile.File) (tracker.Execution, error) {
-	settings, presets, err := loop.ResolvePersonal(flags, personal)
+	target := w.localTarget()
+	target.configure = func(run checkedRun) error {
+		return w.configureLoop(cmd, ref, l, run)
+	}
+	run, err := target.preflight(cmd, ref, flags, branch, base, interactive, personal)
 	if err != nil {
-		return tracker.Execution{}, fmt.Errorf("resolve loop settings: %w", err)
+		return run.execution, err
 	}
-	source, err := w.selectSource(cmd.Context(), ref, branch, base)
+	bench, lag, err := run.source.apply(cmd.Context())
 	if err != nil {
-		return tracker.Execution{}, err
+		return run.execution, err
 	}
-	settings, err = settings.WithRepo(flags, source.file)
-	if err != nil {
-		return tracker.Execution{}, fmt.Errorf("resolve loop settings: %w", err)
+	l.Bench = bench
+	if _, err := fmt.Fprint(cmd.ErrOrStderr(), lagWarning(bench.WorkBranch(), lag)); err != nil {
+		return run.execution, fmt.Errorf("write warning: %w", err)
 	}
-	if flags.NoReview {
-		_, l.NoReview = presets.Review()
-		presets = presets.WithoutReview()
+	if _, err := fmt.Fprint(cmd.OutOrStdout(), settingsReport(run.settings, run.presets, run.execution, interactive)); err != nil {
+		return run.execution, fmt.Errorf("write report: %w", err)
 	}
-	if err := w.refuseHeldStack(cmd, settings); err != nil {
-		return tracker.Execution{}, err
-	}
-	admitted, err := admit(cmd, source.discovery, settings, w.gh, interactive)
-	if err != nil {
-		return tracker.Execution{}, err
-	}
-	if err := checkAgents(cmd, presets, admitted.execution, interactive, source.ejected, w.lookPath); err != nil {
-		return admitted.execution, err
-	}
+	return run.execution, nil
+}
+
+// configureLoop wires the admitted execution into l before the final tracker check.
+func (w loopWiring) configureLoop(cmd *cobra.Command, ref tracker.Ref, l *loop.Loop, run checkedRun) error {
+	source, settings, presets := run.source, run.settings, run.presets
+	l.NoReview = run.noReview
 	files := repofile.Fixed(source.file)
 	if w.newPreparer != nil {
 		l.Preparer = w.newPreparer(files)
 	}
-	l.Tracker, l.Presets, l.Prompt = admitted.github, presets, source.prompt
+	l.Tracker, l.Presets, l.Prompt = run.github, presets, source.prompt
 	l.Limits.MaxIterations, l.Limits.MaxAttempts = settings.MaxIterations, settings.MaxAttempts
 	if resolved, ok := presets.Review(); ok {
 		l.Review = &loop.Review{Preset: resolved, Prompt: source.review}
 	}
-	if l.Pusher, err = w.origin(settings); err != nil {
-		return admitted.execution, err
+	pusher, err := w.origin(settings)
+	if err != nil {
+		return err
 	}
+	l.Pusher = pusher
 	if w.state != nil {
 		state, err := w.state()
 		if err != nil {
-			return admitted.execution, err
+			return err
 		}
 		l.ToolsDir = filepath.Join(state, "tools")
 	}
 	if w.newStack != nil {
 		stacker, err := w.stacker(cmd.Context(), source.branch, files)
 		if err != nil {
-			return admitted.execution, err
+			return err
 		}
 		if settings.StackRuns {
 			l.Stack, l.Recoverer = stacker, stacker
 		}
 	}
 	if l.Placements, err = w.placements(cmd, ref); err != nil {
-		return admitted.execution, err
+		return err
 	}
 	if err := w.warnOfSignIn(cmd, presets.Work().Agent.Value); err != nil {
-		return admitted.execution, err
+		return err
 	}
-	if err := admitted.recheck(cmd.Context(), settings.Labels(), interactive); err != nil {
-		return admitted.execution, err
-	}
-	bench, lag, err := source.apply(cmd.Context())
-	if err != nil {
-		return admitted.execution, err
-	}
-	l.Bench = bench
-	if _, err := fmt.Fprint(cmd.ErrOrStderr(), lagWarning(bench.WorkBranch(), lag)); err != nil {
-		return admitted.execution, fmt.Errorf("write warning: %w", err)
-	}
-	if _, err := fmt.Fprint(cmd.OutOrStdout(), settingsReport(settings, presets, admitted.execution, interactive)); err != nil {
-		return admitted.execution, fmt.Errorf("write report: %w", err)
-	}
-	return admitted.execution, nil
+	return nil
 }
 
 // warnOfSignIn warns on cmd's stderr when the login of the agent called name,
@@ -841,7 +829,7 @@ Selection or validation errors stop the preview before it prints a report.
 			if cmd.Flags().Changed("max-attempts") {
 				flags.MaxAttempts = &limits.MaxAttempts
 			}
-			source, err := w.selectSource(cmd.Context(), ref, branch, base)
+			source, err := w.localTarget().selectSource(cmd.Context(), ref, branch, base)
 			if err != nil {
 				return reportInvalid(cmd, err)
 			}

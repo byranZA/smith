@@ -63,45 +63,29 @@ func (w loopWiring) startSession(cmd *cobra.Command, ref tracker.Ref, run sessio
 		return reportInvalid(cmd, err)
 	}
 	run.flags.Stack = true
-	gh := session.UnderMise(env, w.ghIn(clone), run.repo, "")
-	discovery, err := discover(cmd.Context(), gh, ref)
+	target := runTarget{
+		gh:      session.UnderMise(env, w.ghIn(clone), run.repo, ""),
+		workdir: func(context.Context) (string, error) { return clone, nil },
+		source: func(ctx context.Context, dir string, req workbench.Request) (runSource, error) {
+			git := session.UnderMise(env, w.git, run.repo, env.Dir(run.repo))
+			return selectCommit(ctx, git, w.git, dir, req)
+		},
+		lookPath: func(branch, name string) (string, error) {
+			return session.LookPath(cmd.Context(), env, w.mise, run.repo, branch, name)
+		},
+		refuseStack: func(cmd *cobra.Command, settings loop.Settings) error {
+			return w.refuseHeldStackOf(cmd, settings, clone)
+		},
+	}
+	checked, err := target.preflight(cmd, ref, run.flags, run.branch, run.base, false, personal)
 	if err != nil {
+		var exit *exitError
+		if errors.As(err, &exit) {
+			return err
+		}
 		return reportInvalid(cmd, err)
 	}
-	number, title := discovery.WorkBranchIssue()
-	git := session.UnderMise(env, w.git, run.repo, env.Dir(run.repo))
-	selection, err := workbench.Select(cmd.Context(), git, clone, workbench.Request{Number: number, Title: title, Branch: run.branch, Base: run.base})
-	if err != nil {
-		return reportInvalid(cmd, err)
-	}
-	branch := selection.WorkBranch()
-	files, err := committedInstructions(cmd.Context(), w.git, clone, selection.Commit())
-	if err != nil {
-		return reportInvalid(cmd, err)
-	}
-	settings, presets, err := loop.ResolveSettings(run.flags, files.file, personal)
-	if err != nil {
-		return reportInvalid(cmd, err)
-	}
-	if run.flags.NoReview {
-		presets = presets.WithoutReview()
-	}
-	admitted, err := admit(cmd, discovery, settings, gh, false)
-	if err != nil {
-		return err
-	}
-	lookPath := func(name string) (string, error) {
-		return session.LookPath(cmd.Context(), env, w.mise, run.repo, branch, name)
-	}
-	if err := checkAgents(cmd, presets, admitted.execution, false, files.ejected, lookPath); err != nil {
-		return err
-	}
-	if err := w.refuseHeldStackOf(cmd, settings, clone); err != nil {
-		return err
-	}
-	if err := admitted.recheck(cmd.Context(), settings.Labels(), false); err != nil {
-		return reportInvalid(cmd, err)
-	}
+	branch, selection := checked.source.branch, checked.source.selection
 	req := session.StartRequest{
 		Repo: run.repo, Branch: branch, LoopFile: snapshot,
 		Commit: selection.Commit(), ComparisonBase: selection.Base(),
@@ -126,7 +110,7 @@ func (w loopWiring) startSession(cmd *cobra.Command, ref tracker.Ref, run sessio
 	if err != nil {
 		return reportInvalid(cmd, err)
 	}
-	if _, err := fmt.Fprint(cmd.OutOrStdout(), settingsReport(settings, presets, admitted.execution, false)); err != nil {
+	if _, err := fmt.Fprint(cmd.OutOrStdout(), settingsReport(checked.settings, checked.presets, checked.execution, false)); err != nil {
 		return fmt.Errorf("write report: %w", err)
 	}
 	return writeLoopStarted(cmd, env.Hint, started)

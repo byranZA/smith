@@ -98,6 +98,9 @@ func TestLoopRunRefusesAChangedIdentityDuringAgentLookup(t *testing.T) {
 	if code == 0 || len(agent.handed) != 0 || !strings.Contains(stderr, "#44 changed execution identity") {
 		t.Errorf("loop run 44 exited %d, handed %v, stderr %q, want a refusal naming the changed identity before launch", code, agent.handed, stderr)
 	}
+	if got := commentsOn(gh, "44"); len(got) != 1 || !strings.Contains(got[0], "#44 changed execution identity") {
+		t.Errorf("loop run 44 posted %q, want one stop report naming the changed identity on #44", got)
+	}
 	if got := gitIn(t, clone, "branch", "--list"); got != "* main" {
 		t.Errorf("local branches after refusal = %q, want only main", got)
 	}

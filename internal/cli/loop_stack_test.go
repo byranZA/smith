@@ -376,6 +376,8 @@ func TestLoopRunWithNoStackGoesOnBesideAHolder(t *testing.T) {
 func TestLoopRunOnABoxWithARepoRefusesAHeldStackCreatingNothing(t *testing.T) {
 	tmux := &tmuxBox{}
 	w, workspace := sessionLoop(t, readySpec(), tmux)
+	mise := &boxMise{}
+	w.mise = mise
 	writeBareRepoWithRepoFiles(t, workspace, "api", stackFile, "unused", stackFile+"push: false\n")
 	w.box = resolvedBox(workspace, "api")
 	state := shortStateHome(t)
@@ -389,8 +391,8 @@ func TestLoopRunOnABoxWithARepoRefusesAHeldStackCreatingNothing(t *testing.T) {
 	_, stderr, code := runLoopRun(t, w, "42", "--agent", "claude", "--repo", "api")
 
 	_, statErr := os.Stat(filepath.Join(workspace, "api", "worktrees"))
-	if code == 0 || !strings.Contains(stderr, "smith/9-other") || len(tmux.calls) != 0 || !errors.Is(statErr, os.ErrNotExist) {
-		t.Errorf("exit %d, stderr %q, tmux %q, worktrees %v; want non-zero naming the holder, no session and no worktree", code, stderr, tmux.calls, statErr)
+	if code == 0 || !strings.Contains(stderr, "smith/9-other") || len(mise.calls) != 0 || len(tmux.calls) != 0 || !errors.Is(statErr, os.ErrNotExist) {
+		t.Errorf("exit %d, stderr %q, mise %q, tmux %q, worktrees %v; want refusal naming the holder before agent lookup or session setup", code, stderr, mise.calls, tmux.calls, statErr)
 	}
 }
 

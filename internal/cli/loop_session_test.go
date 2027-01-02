@@ -208,6 +208,19 @@ func TestLoopRunOnABoxStartsASessionWhoseRootProcessIsTheLoop(t *testing.T) {
 	}
 }
 
+func TestLoopRunOnABoxRejectsAnUnknownPresetBeforeDiscovery(t *testing.T) {
+	gh := &boxGh{tracker: readySpec()}
+	w, _ := sessionLoop(t, gh.tracker, &tmuxBox{})
+	w.ghIn = func(string) tracker.Runner { return gh }
+	w = withLoopFile(t, w, opusLoopFile)
+
+	_, stderr, code := runLoopRun(t, w, "42", "--repo", "smith", "--preset", "missing")
+
+	if code == 0 || !strings.Contains(stderr, `--preset names preset "missing"`) || len(gh.calls) != 0 {
+		t.Errorf("loop run --repo smith --preset missing exited %d, stderr %q, gh calls %q, want preset error before discovery", code, stderr, gh.calls)
+	}
+}
+
 func TestLoopRunOnABoxReadsTheIssueWithGhUnderMiseExec(t *testing.T) {
 	gh := &boxGh{tracker: readySpec()}
 	w, workspace := sessionLoop(t, gh.tracker, &tmuxBox{})
