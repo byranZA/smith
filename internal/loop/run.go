@@ -132,8 +132,8 @@ type Preparer interface {
 // Stacker is the seam through which the loop brings a repo's stack up for a
 // worktree and takes it down.
 type Stacker interface {
-	// Ensure brings the stack the worktree at dir declares up, streaming its
-	// output to out. A worktree that declares none runs nothing.
+	// Ensure brings up the run's stack in dir, streaming its output to out.
+	// A run that declares none runs nothing.
 	Ensure(ctx context.Context, dir string, out io.Writer) error
 	// Running reports whether a stack is up now.
 	Running() bool

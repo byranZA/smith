@@ -68,8 +68,8 @@ func realStackOn(t *testing.T, w *loopWiring, repoFile string, run stack.Command
 	w.source = fakeSource(func(_ context.Context, _ string, req workbench.Request) (loop.Bench, workbench.Lag, error) {
 		return realWorktrees{benchAt: benchAt{branch: workbench.Branch(req.Number, req.Title)}, root: root, repoFile: repoFile}, workbench.Lag{}, nil
 	})
-	w.newStack = func(state, key, branch string) runStack {
-		return &stack.Stack{Command: run, State: state, Key: key, Branch: branch}
+	w.newStack = func(state, key, branch string, source repofile.Source) runStack {
+		return &stack.Stack{Command: run, State: state, Key: key, Branch: branch, Source: source}
 	}
 }
 
@@ -160,7 +160,9 @@ func TestLoopRunWithPersonalWorkUsesTheProjectsPreparationAndStack(t *testing.T)
 	w, _ := repoWith(t, gh, launcher, project)
 	w = withLoopFile(t, w, opusLoopFile)
 	w.box = offABox
-	w.preparer = prepare.Preparer{Command: connection.System()}
+	w.newPreparer = func(source repofile.Source) loop.Preparer {
+		return prepare.Preparer{Command: connection.System(), Source: source}
+	}
 	run := &recordingCommander{}
 	realStackOn(t, &w, project, run)
 

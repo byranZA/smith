@@ -71,7 +71,7 @@ func placingLoop(t *testing.T, ignore string) (loopWiring, *readingPreparer, *fa
 		return openingAt{Bench: fake, dir: dir}, lag, err
 	}
 	return loopWiring{
-		gh: gh, launcher: agent, lookPath: onPath, preparer: preparer, source: fakeSource(bench),
+		gh: gh, launcher: agent, lookPath: onPath, newPreparer: usePreparer(preparer), source: fakeSource(bench),
 		box: resolvedBoxPlacing(workspace, "api", ".env"), root: root,
 		git: connection.System(), workdir: func() (string, error) { return dir, nil },
 	}, preparer, agent
@@ -139,7 +139,7 @@ func localPlacingLoop(t *testing.T, origin, subdir string) (loopWiring, *reading
 		return openingAt{Bench: fake, dir: task}, lag, err
 	}
 	return loopWiring{
-		gh: gh, launcher: agent, lookPath: onPath, preparer: preparer, source: fakeSource(bench),
+		gh: gh, launcher: agent, lookPath: onPath, newPreparer: usePreparer(preparer), source: fakeSource(bench),
 		git: connection.System(), workdir: func() (string, error) { return run, nil },
 		home: func() (config.Home, error) { return config.NewHome(home), nil },
 	}, preparer, agent, task

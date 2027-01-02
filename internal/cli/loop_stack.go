@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/byranZA/smith/internal/loop"
+	"github.com/byranZA/smith/internal/repofile"
 	"github.com/byranZA/smith/internal/stack"
 )
 
@@ -84,9 +85,9 @@ func (w loopWiring) refuseHeldStackOf(cmd *cobra.Command, settings loop.Settings
 // stacker returns the stack a run of the work branch brings up and down, with
 // the lease of the repo smith is run from. A wiring with no state home takes
 // no lease.
-func (w loopWiring) stacker(ctx context.Context, branch string) (runStack, error) {
+func (w loopWiring) stacker(ctx context.Context, branch string, source repofile.Source) (runStack, error) {
 	if w.state == nil {
-		return w.newStack("", "", branch), nil
+		return w.newStack("", "", branch, source), nil
 	}
 	state, err := w.state()
 	if err != nil {
@@ -100,5 +101,5 @@ func (w loopWiring) stacker(ctx context.Context, branch string) (runStack, error
 	if err != nil {
 		return nil, err
 	}
-	return w.newStack(state, key, branch), nil
+	return w.newStack(state, key, branch, source), nil
 }

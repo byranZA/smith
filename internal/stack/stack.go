@@ -35,6 +35,8 @@ type Commander interface {
 // Stack brings one repo's stack up for a worktree and takes it down with the
 // commands it ran up with. It is for one run at a time.
 type Stack struct {
+	// Source supplies the stack commands for the run.
+	Source repofile.Source
 	// Command runs the up and down commands.
 	Command Commander
 	// State is the state home the stack lease lives in, Key names the repo's
@@ -52,11 +54,11 @@ type running struct {
 	dir, up, down string
 }
 
-// Ensure brings up the stack the repo file in dir declares, first taking down
+// Ensure brings up the stack the source declares in dir, first taking down
 // one running for another worktree or commands. A failed up is a
 // *prepare.StepError whose stack stays recorded for Release.
 func (s *Stack) Ensure(ctx context.Context, dir string, out io.Writer) error {
-	file, err := repofile.Load(repofile.At(dir))
+	file, err := s.Source.Load(dir)
 	if err != nil {
 		return fmt.Errorf("read the stack: %w", err)
 	}

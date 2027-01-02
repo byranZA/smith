@@ -85,6 +85,22 @@ func Parse(data []byte) (File, error) {
 	return f, nil
 }
 
+// Source supplies a run's repo file. Its zero value reads each worktree.
+type Source struct {
+	fixed *File
+}
+
+// Fixed keeps the selected settings, including an empty file, for the whole run.
+func Fixed(file File) Source { return Source{fixed: &file} }
+
+// Load returns the selected settings or reads the worktree at dir.
+func (s Source) Load(dir string) (File, error) {
+	if s.fixed != nil {
+		return *s.fixed, nil
+	}
+	return Load(At(dir))
+}
+
 // Load reads and parses repo's repo file. The file is optional: a repo with
 // none yields the empty File, which leaves every setting to its default.
 func Load(repo Repo) (File, error) {

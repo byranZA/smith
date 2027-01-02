@@ -37,18 +37,18 @@ import (
 // staging root, tmux and mise, and to relay a run to a box it reaches ssh,
 // declares this smith's version and reacts to a box refusing it for skew.
 type loopWiring struct {
-	gh       tracker.Runner
-	ghIn     func(dir string) tracker.Runner
-	box      boxResolver
-	root     string
-	tmux     session.Runner
-	launcher loop.Launcher
-	source   func(ctx context.Context, dir string, req workbench.Request) (runSource, error)
-	pusher   func(dir string) loop.Pusher
-	preparer loop.Preparer
+	gh          tracker.Runner
+	ghIn        func(dir string) tracker.Runner
+	box         boxResolver
+	root        string
+	tmux        session.Runner
+	launcher    loop.Launcher
+	source      func(ctx context.Context, dir string, req workbench.Request) (runSource, error)
+	pusher      func(dir string) loop.Pusher
+	newPreparer func(repofile.Source) loop.Preparer
 	// newStack makes the stack a run on a box brings up and down, holding the
 	// lease key names in state for branch; nil means a run has none to make.
-	newStack func(state, key, branch string) runStack
+	newStack func(state, key, branch string, source repofile.Source) runStack
 	// state locates the state home the stack lease lives in; nil takes no
 	// lease.
 	state    func() (string, error)
@@ -91,9 +91,11 @@ func systemLoop() loopWiring {
 		launcher: loop.Process{Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr, Mise: mise},
 		source:   systemSource(os.Getenv),
 		pusher:   func(dir string) loop.Pusher { return loop.Origin{Git: connection.System(), Dir: dir} },
-		preparer: prepare.Preparer{Command: connection.System(), Mise: mise},
-		newStack: func(state, key, branch string) runStack {
-			return &stack.Stack{Command: prepare.Preparer{Command: connection.System(), Mise: mise}, State: state, Key: key, Branch: branch}
+		newPreparer: func(source repofile.Source) loop.Preparer {
+			return prepare.Preparer{Command: connection.System(), Mise: mise, Source: source}
+		},
+		newStack: func(state, key, branch string, source repofile.Source) runStack {
+			return &stack.Stack{Command: prepare.Preparer{Command: connection.System(), Mise: mise}, State: state, Key: key, Branch: branch, Source: source}
 		},
 		state:    func() (string, error) { return workbench.StateHome(os.Getenv) },
 		lookPath: exec.LookPath,
@@ -399,9 +401,11 @@ terminal. Run here in the foreground, it exits 0 only when the execution is
 complete, or the interactive run's task was closed.
 
 A run reads .smith/repo.yaml, .smith/prompt.md and .smith/review.md
-from the commit where the work branch starts. Commit changes there before
-running. For a new branch, Smith reads the fetched base. It checks all three
-files before looking up agents and uses built-in defaults for missing files.
+from the commit where the work branch starts. For a new branch, Smith reads
+the fetched base. It checks all three files before looking up agents and uses
+built-in defaults for missing files. Tasks and review use those instructions
+as the work branch advances. Changes a task commits to these files take effect
+on the next run.
 
 Smith keeps a local-only, ahead or level work branch. When origin is ahead,
 Smith validates the incoming commit and finishes preflight before fast-forwarding
@@ -486,7 +490,7 @@ started again.`, "With nobody at the terminal, --interactive refuses at once, na
 				return reportInvalid(cmd, err)
 			}
 			flags.Stack = flags.Stack || onBox
-			l := loop.Loop{Progress: cmd.ErrOrStderr(), Limits: limits, Launcher: w.launcher, Preparer: w.preparer, Hostname: w.hostname, Box: invocation(cmd, "loop run", nil).Box}
+			l := loop.Loop{Progress: cmd.ErrOrStderr(), Limits: limits, Launcher: w.launcher, Hostname: w.hostname, Box: invocation(cmd, "loop run", nil).Box}
 			var personal loopfile.File
 			if inSession {
 				record, openErr := w.openSessionRecord(cmd.Context())
@@ -575,6 +579,10 @@ func (w loopWiring) prepare(cmd *cobra.Command, ref tracker.Ref, l *loop.Loop, f
 	if err := checkAgents(cmd, presets, admitted.execution, interactive, source.ejected, w.lookPath); err != nil {
 		return admitted.execution, err
 	}
+	files := repofile.Fixed(source.file)
+	if w.newPreparer != nil {
+		l.Preparer = w.newPreparer(files)
+	}
 	l.Tracker, l.Presets, l.Prompt = admitted.github, presets, source.prompt
 	l.Limits.MaxIterations, l.Limits.MaxAttempts = settings.MaxIterations, settings.MaxAttempts
 	if resolved, ok := presets.Review(); ok {
@@ -591,7 +599,7 @@ func (w loopWiring) prepare(cmd *cobra.Command, ref tracker.Ref, l *loop.Loop, f
 		l.ToolsDir = filepath.Join(state, "tools")
 	}
 	if w.newStack != nil {
-		stacker, err := w.stacker(cmd.Context(), source.branch)
+		stacker, err := w.stacker(cmd.Context(), source.branch, files)
 		if err != nil {
 			return admitted.execution, err
 		}

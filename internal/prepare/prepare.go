@@ -1,6 +1,6 @@
 // Package prepare makes a worktree ready to work in, in the foreground, before
 // anyone works there: it installs the toolchain the repo's own mise config
-// pins, then runs the prepare command the worktree's own repo file declares.
+// pins, then runs the prepare command the repo file declares.
 // It is handed the process runner, the mise executable it drives and the
 // directory whose mise configs it trusts, and looks nothing up itself, so a
 // test fakes mise at the command boundary.
@@ -21,8 +21,7 @@ import (
 // Toolchain is the step that installs what the worktree's mise config pins.
 const Toolchain = "toolchain"
 
-// RepoCommand is the step that runs the prepare command the worktree's repo
-// file declares.
+// RepoCommand is the step that runs the prepare command the repo file declares.
 const RepoCommand = "prepare"
 
 // inDir is the shell script that runs its second argument as a command in the
@@ -40,6 +39,8 @@ type Runner interface {
 
 // Preparer prepares worktrees by driving mise through a runner.
 type Preparer struct {
+	// Source supplies the prepare command for a loop run or a human session.
+	Source repofile.Source
 	// Command launches the processes preparation runs.
 	Command Runner
 	// Mise is the mise executable the toolchain is installed with and the
@@ -77,7 +78,7 @@ func (e *StepError) Error() string {
 func (e *StepError) Unwrap() error { return e.Err }
 
 // Prepare installs the toolchain the worktree at dir pins, then runs the
-// prepare command the repo file in dir declares, if any, in dir under that
+// prepare command the source declares, if any, in dir under that
 // toolchain, streaming the output of both to out as it is printed. A failed
 // step is a *StepError naming the step and its exit status, and a failed
 // toolchain stops before the prepare command.
@@ -88,7 +89,7 @@ func (p Preparer) Prepare(ctx context.Context, dir string, out io.Writer) error 
 			return err
 		}
 	}
-	file, err := repofile.Load(repofile.At(dir))
+	file, err := p.Source.Load(dir)
 	if err != nil {
 		return fmt.Errorf("read the prepare command: %w", err)
 	}

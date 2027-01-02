@@ -289,3 +289,11 @@ func TestLoopRunRefusesInvalidSettingsBeforeAnyAgentRuns(t *testing.T) {
 		})
 	}
 }
+
+func TestLoopRunHelpExplainsWhenCommittedInstructionsTakeEffect(t *testing.T) {
+	t.Parallel()
+	help := strings.Join(strings.Fields(loopRunHelp(t)), " ")
+	if want := "Changes a task commits to these files take effect on the next run."; !strings.Contains(help, want) {
+		t.Errorf("loop run --help omits %q", want)
+	}
+}

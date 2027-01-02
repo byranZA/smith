@@ -69,7 +69,7 @@ smith init --agent codex
 smith loop run 42 --agent codex
 ```
 
-`loop run <box>` starts a loop-driven session on the box and returns; the loop runs on without you. A run in a checkout without a box name runs in the foreground, on this machine. Commit `.smith/repo.yaml` and any ejected prompts to the work branch before running. Smith reads them from the same commit the first new task starts from, using the fetched base for a new branch. Uncommitted edits have no effect on these instructions.
+`loop run <box>` starts a loop-driven session on the box and returns; the loop runs on without you. A run in a checkout without a box name runs in the foreground, on this machine. Commit `.smith/repo.yaml` and any ejected prompts to the work branch before running. Smith reads them from the same commit the first new task starts from, using the fetched base for a new branch. Each task starts with the work landed so far. Smith keeps the starting settings and prompts through review, including the prepare and stack commands. Changes a task commits to these files take effect on the next run. The operator’s loop file supplies presets, roles and limits.
 
 ### Use Google Antigravity
 
