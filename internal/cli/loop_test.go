@@ -21,6 +21,7 @@ import (
 
 // fakeTracker answers `gh` from recorded JSON keyed by issue number.
 type fakeTracker struct {
+	partOf map[string]string
 	issues map[string]string
 	stderr string
 	// labels are the labels the repo has, as gh's label list gives them.
@@ -53,6 +54,10 @@ func (f *fakeTracker) Run(_ context.Context, name string, args []string, _ io.Re
 		return nil
 	}
 	if name == "gh" && len(args) > 1 && args[0] == "issue" && args[1] == "list" {
+		if reply, ok := f.partOf[strings.Join(args, " ")]; ok {
+			_, err := io.WriteString(stdout, reply)
+			return err
+		}
 		_, err := io.WriteString(stdout, "[]")
 		return err
 	}
@@ -70,9 +75,10 @@ func (f *fakeTracker) Run(_ context.Context, name string, args []string, _ io.Re
 	return err
 }
 
-// onlyReadIssue reports whether the tracker was only asked to identify the work branch.
-func (f *fakeTracker) onlyReadIssue(number string) bool {
-	return len(f.ran) == 1 && strings.HasPrefix(f.ran[0], "gh issue view "+number+" ")
+// onlyDiscovered reports whether the tracker was only asked to identify the work branch.
+func (f *fakeTracker) onlyDiscovered(number string) bool {
+	return len(f.ran) == 2 && strings.HasPrefix(f.ran[0], "gh issue view "+number+" ") &&
+		strings.HasPrefix(f.ran[1], "gh issue list ") && strings.Contains(f.ran[1], `"Part of #`+number+`"`)
 }
 
 // labelList answers gh's label list with the repo's labels, or fails it with labelErr.
@@ -774,8 +780,8 @@ func TestLoopRunRefusesAnUnknownPlaceholderBeforeAnyAgentRuns(t *testing.T) {
 
 	_, stderr, code := runLoopRun(t, w, "42", "--agent", "claude")
 
-	if code == 0 || !strings.Contains(stderr, "{{ISSUE_URL}}") || !strings.Contains(stderr, "known placeholders are {{TASK_NUMBER}}, {{TASK_TITLE}}, {{REPORT_FILE}}, {{SMITH_TOOLS}}\n") || idle.runs != 0 || !gh.onlyReadIssue("42") {
-		t.Errorf("exit %d, stderr %q, %d agent runs, gh ran %v; want non-zero naming the placeholder and the known ones, no agent and only the issue read", code, stderr, idle.runs, gh.ran)
+	if code == 0 || !strings.Contains(stderr, "{{ISSUE_URL}}") || !strings.Contains(stderr, "known placeholders are {{TASK_NUMBER}}, {{TASK_TITLE}}, {{REPORT_FILE}}, {{SMITH_TOOLS}}\n") || idle.runs != 0 || !gh.onlyDiscovered("42") {
+		t.Errorf("exit %d, stderr %q, %d agent runs, gh ran %v; want non-zero naming the placeholder and the known ones, no agent and only issue discovery", code, stderr, idle.runs, gh.ran)
 	}
 }
 

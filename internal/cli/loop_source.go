@@ -22,7 +22,8 @@ type instructions struct {
 // runSource pairs the instructions with the workbench they were read from.
 type runSource struct {
 	instructions
-	apply func(context.Context) (loop.Bench, workbench.Lag, error)
+	discovery tracker.Discovery
+	apply     func(context.Context) (loop.Bench, workbench.Lag, error)
 }
 
 // committedInstructions reads and validates the repo file and both prompts at ref.
@@ -56,16 +57,28 @@ func (w loopWiring) selectSource(ctx context.Context, ref tracker.Ref, branch, b
 	if err != nil {
 		return runSource{}, fmt.Errorf("find the repo to work in: %w", err)
 	}
-	github := tracker.NewGitHub(w.gh, tracker.Labels{})
-	number, err := github.Local(ctx, ref)
-	if err != nil {
-		return runSource{}, fmt.Errorf("find the issue to work: %w", err)
-	}
-	number, title, err := github.WorkBranchIssue(ctx, number)
+	discovery, err := discover(ctx, w.gh, ref)
 	if err != nil {
 		return runSource{}, fmt.Errorf("find the work branch issue: %w", err)
 	}
-	return w.source(ctx, dir, workbench.Request{Number: number, Title: title, Branch: branch, Base: base})
+	number, title := discovery.WorkBranchIssue()
+	source, err := w.source(ctx, dir, workbench.Request{Number: number, Title: title, Branch: branch, Base: base})
+	source.discovery = discovery
+	return source, err
+}
+
+// discover resolves a local issue and its relationships before applying triage labels.
+func discover(ctx context.Context, gh tracker.Runner, ref tracker.Ref) (tracker.Discovery, error) {
+	github := tracker.NewGitHub(gh, tracker.Labels{})
+	number, err := github.Local(ctx, ref)
+	if err != nil {
+		return tracker.Discovery{}, fmt.Errorf("find the issue to work: %w", err)
+	}
+	discovery, err := github.Discover(ctx, number)
+	if err != nil {
+		return tracker.Discovery{}, fmt.Errorf("read relationships of #%d: %w", number, err)
+	}
+	return discovery, nil
 }
 
 // systemSource reads the selected commit and defers workbench setup until after preflight.

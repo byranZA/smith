@@ -138,8 +138,8 @@ func TestLoopRunRefusesTwoLabelsSharingANameBeforeAnyAgentRuns(t *testing.T) {
 	_, stderr, code := runLoopRun(t, w, "42")
 
 	want := `labels.human (repo file) is "ready-for-agent", the name labels.agent (built-in default) has`
-	if code == 0 || !strings.Contains(stderr, want) || idle.runs != 0 || !gh.onlyReadIssue("42") {
-		t.Errorf("exit %d, stderr %q, %d agent runs, gh ran %v; want non-zero naming %q, no agent and only the issue read", code, stderr, idle.runs, gh.ran, want)
+	if code == 0 || !strings.Contains(stderr, want) || idle.runs != 0 || !gh.onlyDiscovered("42") {
+		t.Errorf("exit %d, stderr %q, %d agent runs, gh ran %v; want non-zero naming %q, no agent and only issue discovery", code, stderr, idle.runs, gh.ran, want)
 	}
 }
 
@@ -152,7 +152,7 @@ func TestLoopRunRefusesALabelNamedForASmithMarkBeforeAnyAgentRuns(t *testing.T) 
 	_, stderr, code := runLoopRun(t, w, "42")
 
 	want := `labels.human (repo file) is "smith:working", the label smith marks its own work with`
-	if code == 0 || !strings.Contains(stderr, want) || idle.runs != 0 || !gh.onlyReadIssue("42") {
-		t.Errorf("exit %d, stderr %q, %d agent runs, gh ran %v; want non-zero naming %q, no agent and only the issue read", code, stderr, idle.runs, gh.ran, want)
+	if code == 0 || !strings.Contains(stderr, want) || idle.runs != 0 || !gh.onlyDiscovered("42") {
+		t.Errorf("exit %d, stderr %q, %d agent runs, gh ran %v; want non-zero naming %q, no agent and only issue discovery", code, stderr, idle.runs, gh.ran, want)
 	}
 }

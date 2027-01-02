@@ -23,7 +23,7 @@ func TestRenderFillsInTheTask(t *testing.T) {
 func TestTheBuiltInPromptNamesTheTaskAndPointsToItsParent(t *testing.T) {
 	got := loop.BuiltinPrompt().Render(tracker.Task{Number: 43, Title: "Loop: run"}, "")
 
-	for _, want := range []string{"#43", "Loop: run", "`parent:`"} {
+	for _, want := range []string{"#43", "Loop: run", "`parent:`", "`Part of #<number>`"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("built-in prompt is missing %q", want)
 		}

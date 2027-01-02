@@ -203,16 +203,54 @@ func (g GitHub) Local(ctx context.Context, ref Ref) (int, error) {
 // its immediate parent when it has one and under itself otherwise. A task's blockers are its blocked-by links and the issues its
 // "## Blocked by" section names.
 func (g GitHub) Execution(ctx context.Context, number int) (Execution, error) {
-	spec, err := g.view(ctx, Ref{Number: number}, specFields)
+	discovery, err := g.Discover(ctx, number)
 	if err != nil {
 		return Execution{}, err
+	}
+	return g.Read(ctx, discovery)
+}
+
+// Discovery holds the issue and relationships that identify an execution before triage.
+type Discovery struct {
+	viewed     issue
+	head       issue
+	filedUnder []int
+}
+
+// WorkBranchIssue returns the number and title that name the work branch.
+func (d Discovery) WorkBranchIssue() (int, string) {
+	return d.head.Number, d.head.Title
+}
+
+// Discover finds the immediate parent of a child task or the named issue itself when it has children or no parent.
+func (g GitHub) Discover(ctx context.Context, number int) (Discovery, error) {
+	viewed, err := g.view(ctx, Ref{Number: number}, specFields)
+	if err != nil {
+		return Discovery{}, err
 	}
 	filedUnder, err := g.partOf(ctx, number)
 	if err != nil {
-		return Execution{}, err
+		return Discovery{}, err
 	}
+	head := viewed
+	if !viewed.hasChildren() && len(filedUnder) == 0 {
+		head, err = g.branchIssue(ctx, viewed)
+		if err != nil {
+			return Discovery{}, err
+		}
+	}
+	return Discovery{viewed: viewed, head: head, filedUnder: filedUnder}, nil
+}
+
+// Read applies the selected triage labels to a discovery and reads its tasks and blockers.
+func (g GitHub) Read(ctx context.Context, d Discovery) (Execution, error) {
+	spec, filedUnder := d.viewed, d.filedUnder
+	number := spec.Number
 	if !spec.isSpec(g.labels) && len(filedUnder) == 0 {
-		return g.single(ctx, spec)
+		return g.single(ctx, d)
+	}
+	if d.head.Number != number {
+		return Execution{}, fmt.Errorf("#%d belongs to #%d but the selected spec label %q makes #%d a spec on its own branch", number, d.head.Number, g.labels.Spec, number)
 	}
 	subIssues, err := g.linked(ctx, number, "subIssues", spec.SubIssues)
 	if err != nil {
@@ -254,12 +292,9 @@ func (g GitHub) Execution(ctx context.Context, number int) (Execution, error) {
 // single reads the task viewed as an execution of that task alone, whose
 // work branch is named after its parent when it has one and after itself
 // otherwise. A parent in another repo is refused.
-func (g GitHub) single(ctx context.Context, viewed issue) (Execution, error) {
+func (g GitHub) single(ctx context.Context, d Discovery) (Execution, error) {
+	viewed, head := d.viewed, d.head
 	only, err := g.Task(ctx, viewed.Number)
-	if err != nil {
-		return Execution{}, err
-	}
-	head, err := g.branchIssue(ctx, viewed)
 	if err != nil {
 		return Execution{}, err
 	}
@@ -267,19 +302,6 @@ func (g GitHub) single(ctx context.Context, viewed issue) (Execution, error) {
 		return Execution{Number: only.Number, Title: only.Title, Single: true, Tasks: []Task{only}, Reviewed: viewed.labelled(reviewedLabel), Reviewing: viewed.labelled(reviewingLabel), Comments: viewed.commentsOf()}, nil
 	}
 	return Execution{Number: head.Number, Title: head.Title, Single: true, Tasks: []Task{only}}, nil
-}
-
-// WorkBranchIssue identifies the issue naming the work branch before triage labels are known.
-func (g GitHub) WorkBranchIssue(ctx context.Context, number int) (int, string, error) {
-	viewed, err := g.view(ctx, Ref{Number: number}, specFields)
-	if err != nil {
-		return 0, "", err
-	}
-	if viewed.isSpec(Labels{}) {
-		return viewed.Number, viewed.Title, nil
-	}
-	head, err := g.branchIssue(ctx, viewed)
-	return head.Number, head.Title, err
 }
 
 // branchIssue returns the immediate parent of a task, or the task itself.
@@ -658,7 +680,12 @@ func (i issue) presets() []string {
 // isSpec reports whether the issue is a spec: carrying the spec label among
 // labels, or with sub-issues whatever its labels.
 func (i issue) isSpec(labels Labels) bool {
-	return i.labelled(labels.Spec) || len(i.SubIssues.Nodes) > 0 || i.SubIssues.TotalCount > 0
+	return i.labelled(labels.Spec) || i.hasChildren()
+}
+
+// hasChildren reports whether GitHub lists native sub-issues.
+func (i issue) hasChildren() bool {
+	return len(i.SubIssues.Nodes) > 0 || i.SubIssues.TotalCount > 0
 }
 
 // audience is who the issue is meant for, by labels. A nested spec is never

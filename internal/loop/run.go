@@ -320,6 +320,12 @@ func (l Loop) Run(ctx context.Context, spec int) (Outcome, error) {
 		failed := fmt.Errorf("read #%d: %w", spec, err)
 		return Outcome{}, errors.Join(failed, l.Abort(ctx, spec, failed))
 	}
+	return l.RunAdmitted(ctx, current)
+}
+
+// RunAdmitted starts with the execution checked during preflight and refreshes it between attempts.
+func (l Loop) RunAdmitted(ctx context.Context, current tracker.Execution) (Outcome, error) {
+	spec, _ := current.Issue()
 	if err := l.startTools(); err != nil {
 		return Outcome{}, err
 	}
@@ -537,24 +543,30 @@ func (o InteractiveOutcome) Succeeded() bool {
 // cannot resolve. When the spec is complete once it ends, the recycled task
 // worktree is removed.
 func (l Loop) RunInteractive(ctx context.Context, spec int) (InteractiveOutcome, error) {
+	current, err := l.Tracker.Execution(ctx, spec)
+	if err != nil {
+		return InteractiveOutcome{}, fmt.Errorf("read #%d: %w", spec, err)
+	}
+	return l.RunAdmittedInteractive(ctx, current)
+}
+
+// RunAdmittedInteractive pairs on the next task of the execution checked during preflight.
+func (l Loop) RunAdmittedInteractive(ctx context.Context, current tracker.Execution) (InteractiveOutcome, error) {
 	if err := l.startTools(); err != nil {
 		return InteractiveOutcome{}, err
 	}
 	if err := l.recoverStack(ctx); err != nil {
 		return InteractiveOutcome{}, err
 	}
-	outcome, err := l.interactive(ctx, spec)
+	outcome, err := l.interactive(ctx, current)
 	_, ferr := l.finalize(ctx, outcome.cleanup)
 	return outcome, errors.Join(err, ferr)
 }
 
 // interactive runs RunInteractive's task, leaving the stack it brought up and
 // the worktree to finalize.
-func (l Loop) interactive(ctx context.Context, spec int) (InteractiveOutcome, error) {
-	current, err := l.Tracker.Execution(ctx, spec)
-	if err != nil {
-		return InteractiveOutcome{}, fmt.Errorf("read #%d: %w", spec, err)
-	}
+func (l Loop) interactive(ctx context.Context, current tracker.Execution) (InteractiveOutcome, error) {
+	spec, _ := current.Issue()
 	if err := l.Presets.Check(current); err != nil {
 		return InteractiveOutcome{}, fmt.Errorf("choose the presets of %s: %w", Name(current), err)
 	}

@@ -249,8 +249,8 @@ func TestLoopRunRefusesRetiredFlatAgentKeyInTheRepoFile(t *testing.T) {
 
 	_, stderr, code := runLoopRun(t, w, "42")
 
-	if code == 0 || !strings.Contains(stderr, "line 2") || !strings.Contains(stderr, "agent is set in a preset now") || !strings.Contains(stderr, "Model and effort are optional") || !strings.Contains(stderr, "presets: {main: {agent: codex}}") || !strings.Contains(stderr, "roles: {work: main}") || idle.runs != 0 || !gh.onlyReadIssue("42") {
-		t.Errorf("loop run exited %d, stderr %q, launches %d, gh ran %v, want the flat agent key rejected with preset guidance after only the issue read", code, stderr, idle.runs, gh.ran)
+	if code == 0 || !strings.Contains(stderr, "line 2") || !strings.Contains(stderr, "agent is set in a preset now") || !strings.Contains(stderr, "Model and effort are optional") || !strings.Contains(stderr, "presets: {main: {agent: codex}}") || !strings.Contains(stderr, "roles: {work: main}") || idle.runs != 0 || !gh.onlyDiscovered("42") {
+		t.Errorf("loop run exited %d, stderr %q, launches %d, gh ran %v, want the flat agent key rejected with preset guidance after discovery alone", code, stderr, idle.runs, gh.ran)
 	}
 }
 

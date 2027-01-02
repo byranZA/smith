@@ -5,7 +5,7 @@ Your task is issue **#{{TASK_NUMBER}} — {{TASK_TITLE}}**.
 ## Before you start
 
 - Read the task: `gh issue view {{TASK_NUMBER}} --comments`. The comments may hold reports from earlier attempts at this same task, and their Left open sections say where one got stuck. If so, continue from where it left off: the working tree may already hold its in-progress changes.
-- Read the spec the task belongs to: the `parent:` line of `gh issue view {{TASK_NUMBER}}` names it. The task body may reference the spec rather than repeating it. A task with no parent stands alone, and its body is the whole brief.
+- Read the task’s immediate parent spec. Look for the `parent:` line in `gh issue view {{TASK_NUMBER}}` or, if absent, a `Part of #<number>` line at the top of the task body. The task body may reference the spec. If neither link exists, the task stands alone and its body is the whole brief.
 - Read the repo's agent instructions (`AGENTS.md`, `CLAUDE.md` or similar) and what they point to. They hold the repo's own rules (design, coding standards, the checks to run, the paths to leave alone), and where they are more specific than this prompt, they win.
 
 {{SMITH_TOOLS}}

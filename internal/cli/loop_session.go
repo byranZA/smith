@@ -81,7 +81,11 @@ func (w loopWiring) startSession(cmd *cobra.Command, ref tracker.Ref, run sessio
 		return reportInvalid(cmd, err)
 	}
 	gh := session.UnderMise(env, w.ghIn(clone), run.repo, "")
-	admitted, err := w.admit(cmd, ref, plan.settings, gh, false)
+	discovery, err := discover(cmd.Context(), gh, ref)
+	if err != nil {
+		return reportInvalid(cmd, err)
+	}
+	admitted, err := admit(cmd, discovery, plan.settings, gh, false)
 	if err != nil {
 		return err
 	}
@@ -94,7 +98,7 @@ func (w loopWiring) startSession(cmd *cobra.Command, ref tracker.Ref, run sessio
 			return reportInvalid(cmd, err)
 		}
 		if derived.settings != plan.settings {
-			admitted, err = w.admit(cmd, ref, derived.settings, gh, false)
+			admitted, err = admit(cmd, discovery, derived.settings, gh, false)
 			if err != nil {
 				return err
 			}

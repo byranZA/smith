@@ -570,7 +570,7 @@ func (w loopWiring) prepare(cmd *cobra.Command, ref tracker.Ref, l *loop.Loop, f
 	if err := w.refuseHeldStack(cmd, settings); err != nil {
 		return tracker.Execution{}, err
 	}
-	admitted, err := w.admit(cmd, ref, settings, w.gh, interactive)
+	admitted, err := admit(cmd, source.discovery, settings, w.gh, interactive)
 	if err != nil {
 		return tracker.Execution{}, err
 	}
@@ -583,6 +583,9 @@ func (w loopWiring) prepare(cmd *cobra.Command, ref tracker.Ref, l *loop.Loop, f
 		l.Review = &loop.Review{Preset: resolved, Prompt: source.review}
 	}
 	if l.Pusher, err = w.origin(settings); err != nil {
+		return admitted.execution, err
+	}
+	if err := admitted.recheck(cmd.Context(), settings.Labels(), interactive); err != nil {
 		return admitted.execution, err
 	}
 	bench, lag, err := source.apply(cmd.Context())
@@ -680,6 +683,23 @@ type admission struct {
 	execution tracker.Execution
 }
 
+// recheck refreshes the execution before moving the work branch and refuses a change of identity.
+func (a *admission) recheck(ctx context.Context, labels tracker.Labels, interactive bool) error {
+	number, _ := a.execution.Issue()
+	current, err := a.github.Execution(ctx, number)
+	if err != nil {
+		return fmt.Errorf("recheck #%d: %w", number, err)
+	}
+	if current.Number != a.execution.Number || current.Single != a.execution.Single {
+		return fmt.Errorf("#%d changed execution identity during preflight: the work branch issue changed from #%d to #%d, restart the run", number, a.execution.Number, current.Number)
+	}
+	if err := loop.Admit(current, labels, interactive); err != nil {
+		return fmt.Errorf("recheck #%d: %w", number, err)
+	}
+	a.execution = current
+	return nil
+}
+
 // checkAgents validates the execution's presets, review prompt compatibility and
 // installation on the execution host before the run starts.
 func checkAgents(cmd *cobra.Command, presets preset.Choice, execution tracker.Execution, interactive, ejected bool, lookPath func(string) (string, error)) error {
@@ -708,21 +728,13 @@ func checkAgents(cmd *cobra.Command, presets preset.Choice, execution tracker.Ex
 	return nil
 }
 
-// admit runs the preflight a loop run shares wherever it runs: it warns of
-// triage labels the repo lacks, and reads and admits the execution ref names
-// through gh, as a run attached to the terminal when interactive. Each refusal is already reported
-// on cmd. Whether its agents are installed is the caller's to check, with
-// checkAgents, against the PATH the run will have.
-func (w loopWiring) admit(cmd *cobra.Command, ref tracker.Ref, settings loop.Settings, gh tracker.Runner, interactive bool) (admission, error) {
+// admit checks the discovered execution under the selected labels and reports refusals on cmd.
+func admit(cmd *cobra.Command, discovery tracker.Discovery, settings loop.Settings, gh tracker.Runner, interactive bool) (admission, error) {
 	github := tracker.NewGitHub(gh, settings.Labels())
 	if err := warnOfLabels(cmd, github, settings); err != nil {
 		return admission{}, err
 	}
-	number, err := github.Local(cmd.Context(), ref)
-	if err != nil {
-		return admission{}, reportInvalid(cmd, err)
-	}
-	execution, err := github.Execution(cmd.Context(), number)
+	execution, err := github.Read(cmd.Context(), discovery)
 	if err != nil {
 		return admission{}, reportInvalid(cmd, err)
 	}
@@ -738,15 +750,14 @@ func (w loopWiring) admit(cmd *cobra.Command, ref tracker.Ref, settings loop.Set
 // interactive task closed.
 func runLoop(ctx context.Context, l loop.Loop, execution tracker.Execution, interactive bool) (string, bool, error) {
 	name := loop.Name(execution)
-	number, _ := execution.Issue()
 	if !interactive {
-		outcome, err := l.Run(ctx, number)
+		outcome, err := l.RunAdmitted(ctx, execution)
 		if err != nil {
 			return "", false, fmt.Errorf("work %s: %w", name, err)
 		}
 		return outcome.Report(name, l.Limits) + loop.WorkBranchReport(outcome.WorkBranch), outcome.Complete(), nil
 	}
-	outcome, err := l.RunInteractive(ctx, number)
+	outcome, err := l.RunAdmittedInteractive(ctx, execution)
 	if err != nil {
 		return "", false, fmt.Errorf("work %s interactively: %w", name, err)
 	}
