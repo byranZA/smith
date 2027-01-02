@@ -200,25 +200,6 @@ func (w loopWiring) personal(onBox bool) (loopfile.File, error) {
 	return file, nil
 }
 
-// reviewPromptIn loads the review prompt as repo's checkout holds it.
-func reviewPromptIn(repo repofile.Repo) (loop.ReviewPrompt, bool, error) {
-	prompt, ejected, err := loop.LoadReviewPrompt(repo.ReviewPromptPath())
-	if err != nil {
-		return "", false, fmt.Errorf("load review prompt: %w", err)
-	}
-	return prompt, ejected, nil
-}
-
-// promptIn loads the loop prompt as repo's checkout holds it: its ejected copy
-// when it has one, otherwise the built-in.
-func promptIn(repo repofile.Repo) (loop.Prompt, error) {
-	prompt, err := loop.LoadPrompt(repo.PromptPath())
-	if err != nil {
-		return "", fmt.Errorf("load loop prompt: %w", err)
-	}
-	return prompt, nil
-}
-
 // origin returns the pusher that pushes the work branch from the repo smith
 // is run in, or nil when settings turn pushing off.
 func (w loopWiring) origin(settings loop.Settings) (loop.Pusher, error) {

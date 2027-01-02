@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/byranZA/smith/internal/config"
 	"github.com/byranZA/smith/internal/loop"
+	"github.com/byranZA/smith/internal/repofile"
 	"github.com/byranZA/smith/internal/workbench"
 )
 
@@ -37,6 +39,24 @@ const claudeSettings = "preset: one-off (flag)\n" +
 	"push:   on (built-in default)\n" +
 	"cap:    none (built-in default)\n" +
 	"attempts: 2 (built-in default)\n"
+
+// reviewPromptIn loads the review prompt from the fixture checkout.
+func reviewPromptIn(repo repofile.Repo) (loop.ReviewPrompt, bool, error) {
+	prompt, ejected, err := loop.LoadReviewPrompt(repo.ReviewPromptPath())
+	if err != nil {
+		return "", false, fmt.Errorf("load review prompt: %w", err)
+	}
+	return prompt, ejected, nil
+}
+
+// promptIn loads the loop prompt from the fixture checkout.
+func promptIn(repo repofile.Repo) (loop.Prompt, error) {
+	prompt, err := loop.LoadPrompt(repo.PromptPath())
+	if err != nil {
+		return "", fmt.Errorf("load loop prompt: %w", err)
+	}
+	return prompt, nil
+}
 
 func runLoopList(t *testing.T, gh *fakeTracker, ref string) (stdout, stderr string, code int) {
 	t.Helper()

@@ -203,20 +203,6 @@ func Setup(ctx context.Context, git Runner, dir, state string, req Request) (Wor
 	return s.Apply(ctx, state)
 }
 
-// Plan returns the work branch and base Setup would use for req, deciding them
-// the same way and refusing what Setup refuses about them, but only reading:
-// no branch is created or fetched, and no checkout is touched. The base is
-// origin's default branch when req names none, which is an error when origin
-// names no default branch.
-func Plan(ctx context.Context, git Runner, dir string, req Request) (branch, base string, err error) {
-	w := Workbench{git: git, dir: dir, branch: cmp.Or(req.Branch, Branch(req.Number, req.Title))}
-	w, _, err = w.resolve(ctx, req)
-	if err != nil {
-		return "", "", err
-	}
-	return w.branch, w.baseBranch, nil
-}
-
 // resolve names the work branch and base and reports where the work branch exists.
 func (w Workbench) resolve(ctx context.Context, req Request) (Workbench, *match, error) {
 	found, err := w.find(ctx, req)
