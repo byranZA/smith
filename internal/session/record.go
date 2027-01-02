@@ -35,6 +35,13 @@ func (d Driver) String() string {
 // recordFile is the session record's file name in a worktree's own git dir.
 const recordFile = "smith-session"
 
+// Snapshot holds the commit, comparison base and operator settings validated at launch.
+type Snapshot struct {
+	Commit   string `json:"commit,omitempty"`
+	Base     string `json:"base,omitempty"`
+	LoopFile []byte `json:"loop_file"`
+}
+
 // entry is what a session leaves in its worktree's own git dir, so a stopped
 // session still says who drove it and, when the loop did, how its run ended.
 type entry struct {
@@ -42,8 +49,7 @@ type entry struct {
 	Driver string `json:"driver"`
 	// Outcome is how the loop's run ended, empty until the loop stops.
 	Outcome string `json:"outcome,omitempty"`
-	// LoopFile holds the preflight snapshot until the loop concludes.
-	LoopFile []byte `json:"loop_file"`
+	Snapshot
 }
 
 // Record is the session record of one worktree, open for the loop running
@@ -63,10 +69,16 @@ func OpenRecord(ctx context.Context, git Runner, dir string) (Record, error) {
 	return Record{path: path}, nil
 }
 
+// Snapshot reads the preflight inputs together from the session record.
+func (r Record) Snapshot() (Snapshot, error) {
+	e, err := readEntry(r.path)
+	return e.Snapshot, err
+}
+
 // LoopFile reads the settings saved for the session's root process.
 func (r Record) LoopFile() ([]byte, error) {
-	e, err := readEntry(r.path)
-	return e.LoopFile, err
+	snapshot, err := r.Snapshot()
+	return snapshot.LoopFile, err
 }
 
 // Conclude records outcome as how the loop-driven session's run ended,
@@ -86,12 +98,12 @@ func driverOf(command []string) Driver {
 
 // writeRecord records the driver of the session starting in the worktree at
 // dir, overwriting whatever an earlier session there left.
-func writeRecord(ctx context.Context, git Runner, dir string, d Driver, loopFile []byte) error {
+func writeRecord(ctx context.Context, git Runner, dir string, d Driver, req StartRequest) error {
 	path, err := recordPath(ctx, git, dir)
 	if err != nil {
 		return err
 	}
-	return writeEntry(path, entry{Driver: d.String(), LoopFile: loopFile})
+	return writeEntry(path, entry{Driver: d.String(), Snapshot: Snapshot{LoopFile: req.LoopFile, Commit: req.Commit, Base: req.ComparisonBase}})
 }
 
 // writeEntry replaces the session record at path with e atomically, so a

@@ -7,6 +7,7 @@ import (
 	"github.com/byranZA/smith/internal/connection"
 	"github.com/byranZA/smith/internal/loop"
 	"github.com/byranZA/smith/internal/repofile"
+	"github.com/byranZA/smith/internal/session"
 	"github.com/byranZA/smith/internal/tracker"
 	"github.com/byranZA/smith/internal/workbench"
 )
@@ -80,6 +81,27 @@ func discover(ctx context.Context, gh tracker.Runner, ref tracker.Ref) (tracker.
 		return tracker.Discovery{}, fmt.Errorf("read relationships of #%d: %w", number, err)
 	}
 	return discovery, nil
+}
+
+// sessionSource reads the validated commit and guards the handoff without selecting again.
+func (w loopWiring) sessionSource(snapshot session.Snapshot) func(context.Context, string, workbench.Request) (runSource, error) {
+	return func(ctx context.Context, dir string, req workbench.Request) (runSource, error) {
+		if snapshot.Commit == "" || req.Branch == "" {
+			return runSource{}, fmt.Errorf("missing session work branch or starting commit")
+		}
+		files, err := committedInstructions(ctx, w.git, dir, snapshot.Commit)
+		if err != nil {
+			return runSource{}, err
+		}
+		apply := func(ctx context.Context) (loop.Bench, workbench.Lag, error) {
+			bench, err := workbench.Resume(ctx, w.git, dir, req.Branch, snapshot.Base, snapshot.Commit)
+			if err != nil {
+				return nil, workbench.Lag{}, fmt.Errorf("resume session: %w", err)
+			}
+			return bench, bench.Lag(), nil
+		}
+		return runSource{instructions: files, branch: req.Branch, apply: apply}, nil
+	}
 }
 
 // systemSource reads the selected commit and defers workbench setup until after preflight.

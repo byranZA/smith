@@ -172,6 +172,12 @@ type StartRequest struct {
 	// loop. Left empty, the session runs a login shell for a human to attach
 	// to.
 	Command []string
+	// Apply readies a loop's selected branch under the startup lock, with the
+	// stopped checkout's directory or an empty string for a new checkout.
+	Apply func(context.Context, string) error
+	// Commit and ComparisonBase identify the loop's validated starting point.
+	Commit         string
+	ComparisonBase string
 	// LoopFile is the validated snapshot the loop preflight used.
 	LoopFile []byte
 }
@@ -228,13 +234,27 @@ func Start(ctx context.Context, env Env, req StartRequest) (started Session, err
 		return Session{}, err
 	}
 
-	dir, live, err := stand.worktree(ctx, env, worktrees, exists)
-	if err != nil {
-		return Session{}, err
-	}
-	if live {
-		stood.Driver, stood.Outcome, err = readRecord(ctx, env.Git, dir)
+	held, ok := heldBy(worktrees, branch)
+	if ok && isLive(ctx, env.Tmux, stand.name) {
+		if req.Apply != nil {
+			return Session{}, fmt.Errorf("session %s is live on branch %s: watch it with `%s`, or stop it with `%s` and run again",
+				stand.name, branch, env.Hint.Command("session attach", stand.name), env.Hint.Command("session stop", stand.name))
+		}
+		stood.Driver, stood.Outcome, err = readRecord(ctx, env.Git, held.path)
 		return stood, err
+	}
+	if req.Apply != nil {
+		if err := req.Apply(ctx, held.path); err != nil {
+			return Session{}, fmt.Errorf("apply selection for session %s: %w", stand.name, err)
+		}
+		exists = true
+	}
+	dir := held.path
+	if !ok {
+		dir = filepath.Join(stand.trees, worktreeDir(branch))
+		if err := stand.checkout(ctx, env, dir, exists); err != nil {
+			return Session{}, err
+		}
 	}
 	if err := env.place(repo, dir); err != nil {
 		return Session{}, err
@@ -244,7 +264,7 @@ func Start(ctx context.Context, env Env, req StartRequest) (started Session, err
 			return Session{}, err
 		}
 	}
-	if err := writeRecord(ctx, env.Git, dir, stood.Driver, req.LoopFile); err != nil {
+	if err := writeRecord(ctx, env.Git, dir, stood.Driver, req); err != nil {
 		return Session{}, err
 	}
 	if err := launch(ctx, env, stand, dir, req.Command); err != nil {
@@ -329,18 +349,6 @@ func (s standUp) lockStart() (*os.File, error) {
 		return nil, errors.Join(errors.New("another launch is in progress"), f.Close())
 	}
 	return f, nil
-}
-
-// worktree ensures the branch has a checkout of its own and reports whether the session is live in it.
-func (s standUp) worktree(ctx context.Context, env Env, worktrees []worktree, exists bool) (string, bool, error) {
-	if held, ok := heldBy(worktrees, s.branch); ok {
-		return held.path, isLive(ctx, env.Tmux, s.name), nil
-	}
-	dir := filepath.Join(s.trees, worktreeDir(s.branch))
-	if err := s.checkout(ctx, env, dir, exists); err != nil {
-		return "", false, err
-	}
-	return dir, false, nil
 }
 
 // checkout puts the branch in a worktree of its own at dir. A branch that

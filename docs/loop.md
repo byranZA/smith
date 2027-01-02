@@ -23,7 +23,7 @@ The tracker is GitHub Issues, reached through `gh`, so `gh` must be installed an
 - **Who a task is for** comes from its labels: `ready-for-agent` tasks go to the agent, and `ready-for-human` tasks are never handed out by an unattended run: a human must be present, so only [`--interactive`](#--interactive) naming the task on its own pairs on one. A task with both labels is kept for the human. A task with neither is not ready yet, and a sub-issue that is itself a spec, labelled `spec` or with sub-issues of its own, is a nested spec, never a task. These are the default names of the **triage labels**: a repo can name its own (see [Triage labels](#triage-labels)), and every message names the labels the repo uses.
 - **Blockers** are a task's GitHub "blocked by" links, plus any issue named in its `## Blocked by` section. A task is **available** when it is open, for an agent, and every blocker is closed.
 
-For a local run, Smith first uses issue relationships to select the work branch. An issue with children uses its own number, including when the children link back with `Part of #<number>` at the top of their bodies. For an issue without children, Smith uses the immediate GitHub parent, falling back to the task’s `Part of` line. With neither link, the issue uses its own number.
+Smith first uses issue relationships to select the work branch. An issue with children uses its own number, including when the children link back with `Part of #<number>` at the top of their bodies. For an issue without children, Smith uses the immediate GitHub parent, falling back to the task’s `Part of` line. With neither link, the issue uses its own number.
 
 Smith then checks the task against the triage labels in the selected commit. For example, if #82 belongs to #74 and #74’s branch sets `labels.agent: go`, `smith loop run 82` uses `go` even if the base uses `ready-for-agent`. If #82 has no children and carries the selected spec label, Smith reports the conflict between #74’s branch and #82’s identity as a spec. Check the parent link and the spec label before retrying. Smith also rechecks identity and availability before setting up the branch.
 
@@ -62,7 +62,7 @@ Each setting names its source. For example, `smith loop list 244 --max-iteration
 
 With no `roles.work`, `list` shows `agent:  unset` and still resolves task labels against the loop file. If the file is missing, `list` names it, suggests `smith init` and shows the remaining work. You can print the built-in prompt with `smith loop prompt` anywhere.
 
-For now, `list` reads the repo file in your checkout. A local run reads the committed file at the start of the work branch, so the settings can differ.
+For now, `list` reads the repo file in your checkout. A run reads the committed file at the start of the work branch, so the settings can differ.
 
 The `branch:` line is the work branch a `loop run` of the issue would use, and `base:` the branch it would cut a new work branch from. Both are derived as `run` derives them (see [The work branch](#the-work-branch)): `smith/<n>-<slug>` from the issue, or the existing branch of that number, unless `--branch` names one, and origin's default branch unless `--base` names one. A task of a spec shows its spec's work branch. `list` only reads: it creates no branch, locally or on origin, so an agent can ask where a spec's work will land before committing to it.
 
@@ -147,13 +147,13 @@ For example, suppose tasks #43 and #44 each add one commit to spec #42. When a t
 
 Each run's work lands on its **work branch**, `smith/<n>-<slug>`: the number of the spec, of a child task's immediate parent, or of the standalone task, then its title lower-cased, with each run of other characters made one hyphen, without a leading `Spec:`, and cut at a word to at most 40 characters. Spec #430 titled "Spec: Loop works in task worktrees" works on `smith/430-loop-works-in-task-worktrees`. `--branch` names the work branch instead, used exactly as written, and no branch is then looked up by number.
 
-A local run looks for a unique `smith/<n>` or `smith/<n>-<slug>` across local branches and `origin`, so a renamed issue keeps its branch. The same name on both counts once. If several names match, Smith lists them and stops. A child run such as `loop run 82` shares the branch of its parent spec #74 with a later `loop run 74`. The work branch must differ from both the base and origin's default branch.
+A run looks for a unique `smith/<n>` or `smith/<n>-<slug>` across local branches and `origin`, so a renamed issue keeps its branch. The same name on both counts once. If several names match, Smith lists them and stops. A child run such as `loop run 82` shares the branch of its parent spec #74 with a later `loop run 74`. The work branch must differ from both the base and origin's default branch.
 
 Smith keeps the local tip if the branch exists only locally, is ahead of origin or is level with it. If origin is ahead or has the only copy, Smith selects its fetched tip. If both copies have unique commits, Smith names the divergent branch and stops. Reconcile the histories before retrying.
 
 For a new branch, Smith selects the fetched tip of `--base`, defaulting to the branch origin names with `git ls-remote --symref origin HEAD`. If origin names no default branch, supply `--base` to create a branch.
 
-A local run reads `.smith/repo.yaml`, `.smith/prompt.md` and `.smith/review.md` from the selected commit. Smith uses built-in defaults for missing files and validates all three before looking up agents. Commit changes to those files on the work branch before starting the run.
+A run reads `.smith/repo.yaml`, `.smith/prompt.md` and `.smith/review.md` from the selected commit. Smith uses built-in defaults for missing files and validates all three before looking up agents. Commit changes to those files on the work branch before starting the run.
 
 Smith finishes preflight before creating or advancing the local branch. If preflight fails, local branches and worktrees stay intact. If the branch appeared, disappeared or moved during preflight, start the run again. Smith refuses a dirty checkout of the work branch and names the worktree. Commit or stash those changes first. When origin is ahead, Smith fast-forwards the branch and any clean checkout to the validated commit, refusing to overwrite ignored files. The first new task starts at that commit.
 
@@ -190,9 +190,9 @@ With no terminal attached, `--interactive` refuses at once and exits 1, before i
 
 On a box, `smith loop run <issue> --repo <name>` runs the loop in a **loop-driven session** instead of in your terminal, so the run outlives your SSH connection ([ADR-0017](./adr/0017-the-loop-starts-its-own-session-on-a-box.md)). `<name>` is a repo the box's blueprint declares. It works in four steps:
 
-1. **Preflight, in your terminal.** Smith resolves presets from the box's loop file and the run flags. It reads shared settings and checks ejected prompts in the work branch's existing worktree, including uncommitted changes. Without a worktree, it reads the branch tip in the clone. For a new branch, it fetches the base first and reads that commit. The base comes from `--base`, then the blueprint, then the clone's default branch on origin. Smith admits the issue through `gh` in the clone and checks the selected agents under the session's `mise exec`. It uses the worktree when available and the repo directory otherwise. A refusal stops the run before Smith creates a session, worktree or work branch.
-2. **The work branch** is `--branch`, else `smith/<n>-<slug>` from the issue (see [The work branch](#the-work-branch)). The session is named after it the way every session is: `<repo>-<branch>`, so spec #305 in repo `smith` runs in session `smith-smith-305-<slug>`, and `--branch feat/x` in `smith-feat-x`.
-3. **One session per branch.** A live session on the work branch, human-driven or loop-driven, refuses the run, naming the session and the commands to attach to it or stop it. A stopped one hands over its worktree: the loop-driven session starts in it, and the loop adopts the branch.
+1. **Preflight, in your terminal.** Smith reads the issue relationships through `gh`, selects the work branch and validates the repo file and both prompts at its starting commit. It admits the issue under those labels, resolves presets from the operator's loop file and flags, and checks agents under the session's `mise exec`. A refusal leaves local branches and worktrees intact.
+2. **The work branch** follows the same [selection rules](#the-work-branch) as a local run. A child uses its immediate parent's branch. Smith finds the full name by number across the box and origin, even after a title change, unless `--branch` names one exactly. For a new branch it fetches `--base`, defaulting to origin's default branch. The session name is `<repo>-<branch>`, so `--branch feat/x` in repo `smith` gives `smith-feat-x`.
+3. **One session per branch.** A live session, human-driven or loop-driven, blocks startup before Smith moves the branch. A stopped session hands over its clean worktree. Commit or stash edits first. If origin is ahead, Smith fast-forwards the branch and checkout to the validated commit. The loop starts there even if origin advances during handoff. If the local tip changes unexpectedly, Smith stops before launching an agent.
 4. **The session starts and smith returns.** The session's root process is `smith loop run <issue>` with the same flags, no `--repo`, and `--branch` set to the work branch, so the session ends when the loop does. smith prints the settings block, as `list` does, then the session's name and the commands to watch it, and exits 0:
 
 ```text
@@ -465,7 +465,7 @@ To change the prompt itself, eject it:
 smith loop prompt > .smith/prompt.md
 ```
 
-A local run uses the copy of `.smith/prompt.md` committed at the start of the work branch when present. smith never overwrites it, so the repo owns it from then on. A repo that never ejects follows smith's latest prompt on every upgrade. One that has ejected catches up by diffing:
+A run uses the copy of `.smith/prompt.md` committed at the start of the work branch when present. smith never overwrites it, so the repo owns it from then on. A repo that never ejects follows smith's latest prompt on every upgrade. One that has ejected catches up by diffing:
 
 ```sh
 diff <(smith loop prompt) .smith/prompt.md

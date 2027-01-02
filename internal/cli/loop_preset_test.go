@@ -114,6 +114,7 @@ func sessionWithWorkLabel(t *testing.T, gh *fakeTracker, tmux *tmuxBox) loopWiri
 	writeRepoFile(t, upstream, "repo.yaml", "labels:\n  agent: go\n")
 	runGit(t, upstream, "add", ".smith")
 	runGit(t, upstream, "commit", "-m", "change agent label")
+	runGit(t, upstream, "switch", "main")
 	runGit(t, clone, "fetch", "origin", "smith/42-the-loop:refs/heads/smith/42-the-loop")
 	return withLoopFile(t, w, "presets:\n  deep: {agent: codex}\n")
 }

@@ -12,10 +12,9 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/byranZA/smith/internal/loop"
+	"github.com/byranZA/smith/internal/connection"
 	"github.com/byranZA/smith/internal/loopfile"
 	"github.com/byranZA/smith/internal/staging"
-	"github.com/byranZA/smith/internal/workbench"
 )
 
 // loopSudo runs the staging command in the box's temporary state directory.
@@ -144,14 +143,12 @@ func TestRelayedSessionsKeepTheirOwnSettingsAfterDisconnect(t *testing.T) {
 		root := box
 		root.workdir = func() (string, error) { return dir, nil }
 		root.gh, root.lookPath = gh, onPath
+		root.git = connection.System()
 		launcher := &reviewingAgent{
 			recordingAgent: recordingAgent{fakeAgent: fakeAgent{gh: gh}},
-			findings:       filepath.Join(t.TempDir(), "review-42.json"),
+			findings:       filepath.Join(realDir(t, filepath.Join(dir, "..", "..", "repo.git")), "smith", "review-42.json"),
 		}
 		root.launcher = launcher
-		root.source = fakeSource(func(_ context.Context, _ string, req workbench.Request) (loop.Bench, workbench.Lag, error) {
-			return reviewingBench{benchAt: benchAt{branch: req.Branch}, file: launcher.findings}, workbench.Lag{}, nil
-		})
 		run := slices.Index(argv, "run")
 		if run < 0 {
 			t.Fatalf("tmux command %q, want loop run", argv)

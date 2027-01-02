@@ -123,14 +123,9 @@ func Select(ctx context.Context, git Runner, dir string, req Request) (Selection
 // Apply readies the work branch at the selected commit and refuses a dirty
 // checkout or a changed local tip.
 func (s Selection) Apply(ctx context.Context, state string) (Workbench, error) {
-	w := s.workbench
-	root, err := w.worktreeRoot(ctx, state)
+	w, err := s.workbench.initialize(ctx, state)
 	if err != nil {
 		return Workbench{}, err
-	}
-	w.root = root
-	if w.common, err = w.run(ctx, w.dir, "rev-parse", "--path-format=absolute", "--git-common-dir"); err != nil {
-		return Workbench{}, fmt.Errorf("find the repo's git directory: %w", err)
 	}
 	checkout, err := w.cleanCheckout(ctx)
 	if err != nil {
@@ -155,6 +150,19 @@ func (s Selection) Apply(ctx context.Context, state string) (Workbench, error) {
 	return w, nil
 }
 
+// initialize locates the workbench's task worktrees and shared files.
+func (w Workbench) initialize(ctx context.Context, state string) (Workbench, error) {
+	root, err := w.worktreeRoot(ctx, state)
+	if err != nil {
+		return Workbench{}, err
+	}
+	w.root = root
+	if w.common, err = w.run(ctx, w.dir, "rev-parse", "--path-format=absolute", "--git-common-dir"); err != nil {
+		return Workbench{}, fmt.Errorf("find the repo's git directory: %w", err)
+	}
+	return w, nil
+}
+
 // requireTip refuses a work branch that no longer points at the expected commit.
 func (w Workbench) requireTip(ctx context.Context, expected string) error {
 	current, err := w.localTip(ctx)
@@ -165,6 +173,25 @@ func (w Workbench) requireTip(ctx context.Context, expected string) error {
 		return fmt.Errorf("work branch %s moved since selection: expected %s, found %s: run again", w.branch, expected, current)
 	}
 	return nil
+}
+
+// Resume opens the session's workbench at its validated commit without adopting new work.
+func Resume(ctx context.Context, git Runner, dir, branch, base, commit string) (Workbench, error) {
+	w, err := (Workbench{git: git, dir: dir, branch: branch, baseBranch: base}).initialize(ctx, "")
+	if err != nil {
+		return Workbench{}, err
+	}
+	checkout, err := w.cleanCheckout(ctx)
+	if err != nil {
+		return Workbench{}, err
+	}
+	if checkout == "" || resolved(dir) != resolved(checkout) {
+		return Workbench{}, fmt.Errorf("session at %s is no longer on work branch %s", dir, branch)
+	}
+	if err := w.requireTip(ctx, commit); err != nil {
+		return Workbench{}, err
+	}
+	return w, nil
 }
 
 // Setup selects and readies the work branch for req in the repo dir is inside.

@@ -415,7 +415,7 @@ with it. --interactive hands the next task alone to an agent attached to this
 terminal. Run here in the foreground, it exits 0 only when the execution is
 complete, or the interactive run's task was closed.
 
-A local run reads .smith/repo.yaml, .smith/prompt.md and .smith/review.md
+A run reads .smith/repo.yaml, .smith/prompt.md and .smith/review.md
 from the commit where the work branch starts. Commit changes there before
 running. For a new branch, Smith reads the fetched base. It checks all three
 files before looking up agents and uses built-in defaults for missing files.
@@ -450,7 +450,10 @@ review of a completed unattended execution.
 Review keeps its agent. --effort alone keeps task labels in effect.
 Every task for an agent needs a choice before any agent starts.
 
-On a box, --repo starts the run as a loop-driven session in that repo and
+On a box, --repo uses the same branch selection. A live session blocks startup.
+Smith reuses a clean stopped worktree and starts at the validated commit even
+if origin advances. A local tip change during handoff stops the run before
+any agent starts. Smith starts a loop-driven session in the named repo and
 returns once the session is live: exit 0 then means the session started, not
 that any task was worked. A leading box relays the run over ssh to the smith
 installed on that box, which exits with its own code, so a relayed run that
@@ -508,7 +511,12 @@ started again.`, "With nobody at the terminal, --interactive refuses at once, na
 					return reportInvalid(cmd, openErr)
 				}
 				l.Recorder = sessionRecorder{record: record}
-				personal, err = sessionPersonal(record)
+				snapshot, readErr := record.Snapshot()
+				if readErr != nil {
+					return abort(cmd, l, ref, tracker.Execution{}, interactive, fmt.Errorf("read session settings: %w", readErr))
+				}
+				personal, err = sessionPersonal(snapshot)
+				w.source = w.sessionSource(snapshot)
 			} else {
 				personal, err = w.personal(onBox)
 			}

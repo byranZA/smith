@@ -57,6 +57,20 @@ func (g *boxGh) Run(ctx context.Context, name string, args []string, stdin io.Re
 	return g.tracker.Run(ctx, args[2], args[3:], stdin, stdout, stderr)
 }
 
+// boxGit requires mise for remote Git operations, as on a box with a credential helper.
+type boxGit struct{}
+
+func (boxGit) Run(ctx context.Context, name string, args []string, stdin io.Reader, stdout, stderr io.Writer) error {
+	argv := untrusted(append([]string{name}, args...))
+	if i := slices.Index(argv, "exec"); i >= 0 && len(argv) > i+2 && argv[i+2] == "git" {
+		return connection.System().Run(ctx, "git", argv[i+3:], stdin, stdout, stderr)
+	}
+	if name == "git" && (slices.Contains(args, "ls-remote") || slices.Contains(args, "fetch")) {
+		return errors.New("origin needs the credential helper under mise exec")
+	}
+	return connection.System().Run(ctx, name, args, stdin, stdout, stderr)
+}
+
 // sessionLoop is loop wiring on a box whose workspace holds the bare clone of
 // "smith", driving the tmux server tmux, where mise finds claude and codex and
 // the relayed PATH finds no agent at all.
@@ -71,7 +85,7 @@ func sessionLoop(t *testing.T, gh *fakeTracker, tmux *tmuxBox) (loopWiring, stri
 		launcher: &idleAgent{},
 		lookPath: offPath,
 		mise:     &boxMise{installed: []string{"claude", "codex"}},
-		git:      connection.System(),
+		git:      boxGit{},
 		tmux:     tmux,
 		box:      resolvedBox(workspace, "smith"),
 		root:     t.TempDir(),
@@ -267,9 +281,15 @@ func TestLoopRunOnABoxRefusesALiveSessionOnTheWorkBranch(t *testing.T) {
 	w, workspace := sessionLoop(t, readySpec(), tmux)
 	standUp(t, resolvedBox(workspace, "smith"), tmux, "smith", "smith/42-the-loop")
 	before := len(started(tmux))
+	dir := filepath.Join(workspace, "smith", "worktrees", "smith-42-the-loop")
+	tip := gitIn(t, dir, "rev-parse", "HEAD")
+	boxBranch(t, filepath.Join(workspace, "smith", "repo.git"), "smith/42-the-loop", "push: false\n")
 
 	_, stderr, code := runLoopRun(t, w, "42", "--agent", "claude", "--repo", "smith")
 
+	if got := gitIn(t, dir, "rev-parse", "HEAD"); got != tip || !tmux.live["smith/smith-smith-42-the-loop"] {
+		t.Errorf("live session HEAD = %s, want %s and session still live", got, tip)
+	}
 	want := "session smith-smith-42-the-loop is live on branch smith/42-the-loop: watch it with `smith session attach smith-smith-42-the-loop`, or stop it with `smith session stop smith-smith-42-the-loop` and run again"
 	if code == 0 || !strings.Contains(stderr, want) || len(started(tmux)) != before {
 		t.Errorf("exit %d, stderr %q, new sessions %d; want non-zero naming the live session and none started", code, stderr, len(started(tmux))-before)
@@ -285,12 +305,24 @@ func TestLoopRunOnABoxReusesAStoppedSessionsWorktree(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("by hand\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	gitIn(t, dir, "add", "notes.txt")
+	gitIn(t, dir, "commit", "-m", "notes")
 	stopSession(t, resolve, tmux, "smith-smith-42-the-loop")
+	bare := filepath.Join(workspace, "smith", "repo.git")
+	origin := gitIn(t, bare, "remote", "get-url", "origin")
+	gitIn(t, dir, "push", "origin", "HEAD")
+	gitIn(t, origin, "switch", "smith/42-the-loop")
+	gitIn(t, origin, "commit", "--allow-empty", "-m", "incoming")
+	tip := gitIn(t, origin, "rev-parse", "HEAD")
+	gitIn(t, origin, "switch", "main")
 
 	_, stderr, code := runLoopRun(t, w, "42", "--agent", "claude", "--repo", "smith")
 
 	if code != 0 || !tmux.live["smith/smith-smith-42-the-loop"] {
 		t.Fatalf("exit %d, stderr %q; want 0 and the session live again", code, stderr)
+	}
+	if got := gitIn(t, dir, "rev-parse", "HEAD"); got != tip {
+		t.Errorf("resumed session HEAD = %s, want %s", got, tip)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "notes.txt")); err != nil {
 		t.Errorf("the stopped session's worktree was not reused: %v", err)
@@ -386,13 +418,12 @@ func TestLoopRunOnABoxUsesPersonalWorkWithPushFromTheFetchedBase(t *testing.T) {
 	}
 }
 
-func TestLoopRunOnABoxResumingACheckoutPreflightsWhatTheCheckoutHolds(t *testing.T) {
+func TestLoopRunOnABoxRejectsDirtyStoppedWorktrees(t *testing.T) {
 	tests := []struct {
-		name, file, content, want string
+		name, file, content string
 	}{
-		{"personal work agent", "repo.yaml", "push: false\n", "agent codex is not installed"},
-		{"retired repo settings", "repo.yaml", "presets: {hard: {agent: claude}}\n", "move presets to your loop file ~/.smith/loop.yaml"},
-		{"its loop prompt", "prompt.md", "work {{NOPE}}\n", "unknown placeholder {{NOPE}}"},
+		{"repo file", "repo.yaml", "push: false\n"},
+		{"loop prompt", "prompt.md", "work {{NOPE}}\n"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -401,15 +432,20 @@ func TestLoopRunOnABoxResumingACheckoutPreflightsWhatTheCheckoutHolds(t *testing
 			resolve := resolvedBox(workspace, "smith")
 			standUp(t, resolve, tmux, "smith", "smith/42-the-loop")
 			stopSession(t, resolve, tmux, "smith-smith-42-the-loop")
-			writeRepoFile(t, filepath.Join(workspace, "smith", "worktrees", "smith-42-the-loop"), tc.file, tc.content)
-			w = withLoopFile(t, w, "presets: {hard: {agent: codex}}\nroles: {work: hard}\n")
-			w.mise = &boxMise{installed: []string{"claude"}}
+			dir := filepath.Join(workspace, "smith", "worktrees", "smith-42-the-loop")
+			writeRepoFile(t, dir, tc.file, tc.content)
+			tip := gitIn(t, dir, "rev-parse", "HEAD")
+			boxBranch(t, filepath.Join(workspace, "smith", "repo.git"), "smith/42-the-loop", "push: false\n")
+			w = withLoopFile(t, w, opusLoopFile)
 			before := len(started(tmux))
 
 			_, stderr, code := runLoopRun(t, w, "42", "--repo", "smith")
 
-			if code == 0 || !strings.Contains(stderr, tc.want) || len(started(tmux)) != before {
-				t.Errorf("exit %d, stderr %q, new sessions %d; want non-zero naming %q and none started", code, stderr, len(started(tmux))-before, tc.want)
+			if code == 0 || !strings.Contains(stderr, "uncommitted changes") || len(started(tmux)) != before {
+				t.Errorf("exit %d, stderr %q, new sessions %d; want non-zero naming uncommitted changes and none started", code, stderr, len(started(tmux))-before)
+			}
+			if got := gitIn(t, dir, "rev-parse", "HEAD"); got != tip || gitIn(t, dir, "status", "--porcelain") == "" {
+				t.Errorf("dirty session HEAD = %s, want %s with edits intact", got, tip)
 			}
 		})
 	}
@@ -495,6 +531,8 @@ func checkedOutPlacingLoop(t *testing.T, ignore string) (loopWiring, *tmuxBox) {
 	if err := os.WriteFile(filepath.Join(dir, ".gitignore"), []byte(ignore), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	gitIn(t, dir, "add", ".gitignore")
+	gitIn(t, dir, "commit", "-m", "ignore rules")
 	return w, tmux
 }
 
