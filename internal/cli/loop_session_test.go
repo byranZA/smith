@@ -134,6 +134,33 @@ func TestDirectSessionKeepsAnEmptyStarterAcrossASync(t *testing.T) {
 	}
 }
 
+func TestLoopRunSelectsAFreshWorkBranchAfterASession(t *testing.T) {
+	gh := readySpec()
+	w, workspace := sessionLoop(t, gh, &tmuxBox{})
+	w = withLoopFile(t, w, opusLoopFile)
+	if _, stderr, code := runLoopRun(t, w, "42", "--repo", "smith"); code != 0 {
+		t.Fatalf("loop run --repo exited %d, stderr %q, want success", code, stderr)
+	}
+	dir := filepath.Join(workspace, "smith", "worktrees", "smith-42-the-loop")
+	w.workdir = func() (string, error) { return dir, nil }
+	w.lookPath = onPath
+	w.launcher = &fakeAgent{gh: gh}
+	w.source = systemSource(os.Getenv)
+	cmd := newLoopCmd(inRepo(t, w))
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetErr(&out)
+	cmd.SetArgs([]string{"run", "42", "--branch=smith/42-the-loop", "--in-session"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("loop run --in-session: %v, output %q", err, out.String())
+	}
+	out.Reset()
+	cmd.SetArgs([]string{"run", "42", "--branch=team/next", "--in-session=false"})
+	if err := cmd.Execute(); err != nil || !strings.Contains(out.String(), "work branch: team/next\n") {
+		t.Errorf("loop run --branch=team/next after session: %v, output %q, want success on team/next", err, out.String())
+	}
+}
+
 func TestSessionRootRecordsFailureForAMissingSnapshot(t *testing.T) {
 	tmux := &tmuxBox{}
 	box, workspace := sessionLoop(t, readySpec(), tmux)

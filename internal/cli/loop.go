@@ -475,6 +475,7 @@ started again.`, "With nobody at the terminal, --interactive refuses at once, na
 			flags.Stack = flags.Stack || onBox
 			l := loop.Loop{Progress: cmd.ErrOrStderr(), Limits: limits, Launcher: w.launcher, Hostname: w.hostname, Box: invocation(cmd, "loop run", nil).Box}
 			var personal loopfile.File
+			wiring := w
 			if inSession {
 				record, openErr := w.openSessionRecord(cmd.Context())
 				if openErr != nil {
@@ -486,14 +487,14 @@ started again.`, "With nobody at the terminal, --interactive refuses at once, na
 					return abort(cmd, l, ref, tracker.Execution{}, interactive, fmt.Errorf("read session settings: %w", readErr))
 				}
 				personal, err = sessionPersonal(snapshot)
-				w.source = w.sessionSource(snapshot)
+				wiring.source = w.sessionSource(snapshot)
 			} else {
 				personal, err = w.personal(onBox)
 			}
 			if err != nil {
 				return abort(cmd, l, ref, tracker.Execution{}, interactive, err)
 			}
-			execution, err := w.prepare(cmd, ref, &l, flags, branch, base, interactive, personal)
+			execution, err := wiring.prepare(cmd, ref, &l, flags, branch, base, interactive, personal)
 			if err != nil {
 				return abort(cmd, l, ref, execution, interactive, err)
 			}
