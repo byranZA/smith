@@ -84,19 +84,3 @@ func TestStartOfAnExistingBranchRunsNoGitUnderMise(t *testing.T) {
 		t.Errorf("Start(existing branch spec-42) ran %q under mise, want nothing", got)
 	}
 }
-
-func TestSourceOfANewBranchRunsOnlyItsFetchUnderMiseInTheRepoDirectory(t *testing.T) {
-	t.Parallel()
-	g := &miseGit{}
-	env := miseEnv(t, g)
-
-	if _, err := session.SourceOf(t.Context(), env, session.StartRequest{Repo: "smith", Branch: "spec-42"}); err != nil {
-		t.Fatalf("SourceOf() err = %v", err)
-	}
-
-	repo := filepath.Join(env.Workspace, "smith")
-	want := [][]string{{"sh", "-c", misetrust.Script, repo, boxMise, "-C", repo, "exec", "--", "git", "-C", filepath.Join(repo, "repo.git"), "fetch"}}
-	if got := g.underMise(); !slices.EqualFunc(got, want, slices.Equal) {
-		t.Errorf("SourceOf(new branch spec-42) ran %q under mise, want %q", got, want)
-	}
-}

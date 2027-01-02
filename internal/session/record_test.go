@@ -64,9 +64,9 @@ func TestOverlappingStartsCannotReplaceTheLaunchingSessionsSnapshot(t *testing.T
 	if first := <-done; first != nil || err == nil {
 		t.Fatalf("overlapping starts returned %v and %v, want first to succeed and second refused", first, err)
 	}
-	got, err := openRecord(t, dir).LoopFile()
-	if err != nil || string(got) != "roles: {}" {
-		t.Errorf("launching session's loop file = %q, %v, want original settings", got, err)
+	snapshot, err := openRecord(t, dir).Snapshot()
+	if err != nil || string(snapshot.LoopFile) != "roles: {}" {
+		t.Errorf("launching session's loop file = %q, %v, want original settings", snapshot.LoopFile, err)
 	}
 }
 

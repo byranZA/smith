@@ -75,12 +75,6 @@ func (r Record) Snapshot() (Snapshot, error) {
 	return e.Snapshot, err
 }
 
-// LoopFile reads the settings saved for the session's root process.
-func (r Record) LoopFile() ([]byte, error) {
-	snapshot, err := r.Snapshot()
-	return snapshot.LoopFile, err
-}
-
 // Conclude records outcome as how the loop-driven session's run ended,
 // keeping the record's driver as the loop.
 func (r Record) Conclude(outcome string) error {
