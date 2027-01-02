@@ -66,34 +66,51 @@ type Settings struct {
 
 // ResolveSettings resolves a run's personal presets and limits alongside shared repo settings.
 func ResolveSettings(flags Flags, file repofile.File, personal loopfile.File) (Settings, preset.Choice, error) {
+	s, choice, err := ResolvePersonal(flags, personal)
+	if err != nil {
+		return Settings{}, preset.Choice{}, err
+	}
+	s, err = s.WithRepo(flags, file)
+	if err != nil {
+		return Settings{}, preset.Choice{}, err
+	}
+	return s, choice, nil
+}
+
+// ResolvePersonal checks the operator's presets and limits before reading the tracker.
+func ResolvePersonal(flags Flags, personal loopfile.File) (Settings, preset.Choice, error) {
 	choice, err := preset.Choose(personal, flags.Preset)
 	if err != nil {
 		return Settings{}, preset.Choice{}, fmt.Errorf("choose the preset: %w", err)
 	}
-	defaults := tracker.DefaultLabels()
 	maxIterations, capOrigin := resolveCap(flags.MaxIterations, personal.Limits.AgentRuns)
 	maxAttempts, attemptsOrigin := resolveAttempts(flags.MaxAttempts, personal.Limits.TaskAttempts)
-	s := Settings{
+	return Settings{
 		Preset:        choice.Work(),
 		NoReview:      flags.NoReview,
-		Push:          resolveSwitch(flags.Push, file.Push, true),
 		Cap:           capReport(maxIterations, capOrigin),
 		Attempts:      config.Value{Value: strconv.Itoa(maxAttempts), Origin: attemptsOrigin},
 		MaxIterations: maxIterations,
 		MaxAttempts:   maxAttempts,
-		AgentLabel:    resolveSetting("", file.Labels.Agent, defaults.Agent),
-		HumanLabel:    resolveSetting("", file.Labels.Human, defaults.Human),
-		SpecLabel:     resolveSetting("", file.Labels.Spec, defaults.Spec),
-	}
+	}, choice, nil
+}
+
+// WithRepo completes the run settings with the selected repo file and its flag overrides.
+func (s Settings) WithRepo(flags Flags, file repofile.File) (Settings, error) {
+	defaults := tracker.DefaultLabels()
+	s.Push = resolveSwitch(flags.Push, file.Push, true)
+	s.AgentLabel = resolveSetting("", file.Labels.Agent, defaults.Agent)
+	s.HumanLabel = resolveSetting("", file.Labels.Human, defaults.Human)
+	s.SpecLabel = resolveSetting("", file.Labels.Spec, defaults.Spec)
 	if err := s.distinctLabels(); err != nil {
-		return Settings{}, preset.Choice{}, err
+		return Settings{}, err
 	}
 	s.StackDeclared = file.Stack.Declared()
 	s.StackRuns = flags.Stack
 	if flags.Stack && s.StackDeclared {
 		s.Stack = config.Value{Value: switchValue(true), Origin: config.FromRepoFile}
 	}
-	return s, choice, nil
+	return s, nil
 }
 
 // Labels are the triage labels the settings have the tracker read and write.

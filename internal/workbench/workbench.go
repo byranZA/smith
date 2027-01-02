@@ -26,7 +26,7 @@ import (
 	"github.com/byranZA/smith/internal/loop"
 )
 
-// errNoDefaultBranch is why Setup cannot cut a work branch when origin names
+// errNoDefaultBranch is why Select cannot cut a work branch when origin names
 // no default branch, with what fixes it.
 var errNoDefaultBranch = errors.New("origin names no default branch to cut the work branch from: " +
 	"give origin one (push its default branch, or point its HEAD at a branch), then check with `git ls-remote --symref origin HEAD`")
@@ -82,18 +82,48 @@ type Lag struct {
 	Err error
 }
 
-// Setup readies the work branch for req in the repo dir is inside: it adopts
-// the branch req.Branch names, or else the one branch named smith/<n> or
-// smith/<n>-<slug> for req's number, local or on origin, comparing it with the
-// tip of its base on origin for Lag, and otherwise cuts the branch WorkBranch
-// names from the tip of req's base on origin, or of origin's default branch
-// when req names none. It refuses a work branch that is origin's default branch
-// or the base, more than one numbered branch, and one whose local and origin
-// copies have diverged or that is checked out in a worktree with uncommitted
-// changes, and never touches dir's own checkout. A non-bare repo's task
-// worktrees live under state, the state home.
-func Setup(ctx context.Context, git Runner, dir, state string, req Request) (Workbench, error) {
+// Selection identifies the work branch, its base and the commit to start from.
+type Selection struct {
+	workbench Workbench
+	adopted   bool
+	previous  string
+	commit    string
+}
+
+// Commit returns the selected starting commit.
+func (s Selection) Commit() string { return s.commit }
+
+// WorkBranch returns the selected work branch name.
+func (s Selection) WorkBranch() string { return s.workbench.branch }
+
+// Base returns the branch on origin used for comparison or creation.
+func (s Selection) Base() string { return s.workbench.baseBranch }
+
+// Select resolves the work branch and fetches its starting commit without
+// changing local branches or checkouts.
+func Select(ctx context.Context, git Runner, dir string, req Request) (Selection, error) {
 	w := Workbench{git: git, dir: dir, branch: cmp.Or(req.Branch, Branch(req.Number, req.Title))}
+	w, found, err := w.resolve(ctx, req)
+	if err != nil {
+		return Selection{}, err
+	}
+	s := Selection{workbench: w}
+	if found == nil {
+		s.commit, err = w.fetch(ctx, w.baseBranch)
+	} else {
+		s.adopted = true
+		s.previous, s.commit, err = w.tip(ctx, *found)
+	}
+	if err != nil {
+		return Selection{}, err
+	}
+	return s, nil
+}
+
+// Apply readies the work branch at the selected commit and refuses a dirty
+// checkout or a changed local tip.
+func (s Selection) Apply(ctx context.Context, state string) (Workbench, error) {
+	w := s.workbench
 	root, err := w.worktreeRoot(ctx, state)
 	if err != nil {
 		return Workbench{}, err
@@ -102,25 +132,37 @@ func Setup(ctx context.Context, git Runner, dir, state string, req Request) (Wor
 	if w.common, err = w.run(ctx, w.dir, "rev-parse", "--path-format=absolute", "--git-common-dir"); err != nil {
 		return Workbench{}, fmt.Errorf("find the repo's git directory: %w", err)
 	}
-	w, found, base, err := w.resolve(ctx, req)
+	checkout, err := w.cleanCheckout(ctx)
 	if err != nil {
 		return Workbench{}, err
 	}
-	w.baseBranch = base
-	if _, err := w.cleanCheckout(ctx); err != nil {
-		return Workbench{}, err
-	}
-	if found != nil {
-		if err := w.adopt(ctx, *found); err != nil {
+	if s.previous != "" {
+		current, err := w.localTip(ctx)
+		if err != nil {
 			return Workbench{}, err
 		}
-		w.lag = w.behind(ctx, base)
-		return w, nil
+		if current != s.previous {
+			return Workbench{}, fmt.Errorf("work branch %s moved since selection: run again", w.branch)
+		}
 	}
-	if err := w.cut(ctx, base); err != nil {
-		return Workbench{}, fmt.Errorf("cut work branch %s: %w", w.branch, err)
+	if s.previous != s.commit {
+		if err := w.advance(ctx, checkout, s.previous, s.commit); err != nil {
+			return Workbench{}, err
+		}
+	}
+	if s.adopted {
+		w.lag = w.behind(ctx, w.baseBranch)
 	}
 	return w, nil
+}
+
+// Setup selects and readies the work branch for req in the repo dir is inside.
+func Setup(ctx context.Context, git Runner, dir, state string, req Request) (Workbench, error) {
+	s, err := Select(ctx, git, dir, req)
+	if err != nil {
+		return Workbench{}, err
+	}
+	return s.Apply(ctx, state)
 }
 
 // Plan returns the work branch and base Setup would use for req, deciding them
@@ -130,34 +172,30 @@ func Setup(ctx context.Context, git Runner, dir, state string, req Request) (Wor
 // names no default branch.
 func Plan(ctx context.Context, git Runner, dir string, req Request) (branch, base string, err error) {
 	w := Workbench{git: git, dir: dir, branch: cmp.Or(req.Branch, Branch(req.Number, req.Title))}
-	w, found, base, err := w.resolve(ctx, req)
+	w, _, err = w.resolve(ctx, req)
 	if err != nil {
 		return "", "", err
 	}
-	if found == nil && base == "" {
-		return "", "", errNoDefaultBranch
-	}
-	return w.branch, base, nil
+	return w.branch, w.baseBranch, nil
 }
 
-// resolve is the one policy Setup and Plan decide the work branch and base by,
-// only reading: it returns w with its branch set to the existing work branch
-// found for req, if any, that branch, and the base. The base is empty when
-// origin names no default branch and req names none, which only a missing work
-// branch, to be cut, cannot do without.
-func (w Workbench) resolve(ctx context.Context, req Request) (Workbench, *match, string, error) {
+// resolve names the work branch and base and reports where the work branch exists.
+func (w Workbench) resolve(ctx context.Context, req Request) (Workbench, *match, error) {
 	found, err := w.find(ctx, req)
 	if err != nil {
-		return Workbench{}, nil, "", err
+		return Workbench{}, nil, err
 	}
 	if found != nil {
 		w.branch = found.name
 	}
-	base, err := w.base(ctx, req.Base)
+	w.baseBranch, err = w.base(ctx, req.Base)
 	if err != nil {
-		return Workbench{}, nil, "", err
+		return Workbench{}, nil, err
 	}
-	return w, found, base, nil
+	if found == nil && w.baseBranch == "" {
+		return Workbench{}, nil, errNoDefaultBranch
+	}
+	return w, found, nil
 }
 
 // base returns the branch a missing work branch is cut from: named, or
@@ -440,9 +478,9 @@ func (w Workbench) Ahead(ctx context.Context, task int) (int, error) {
 // fastForward moves the work branch to task's branch tip, guarded on the
 // value it was read at, and refuses when that is not a fast-forward.
 func (w Workbench) fastForward(ctx context.Context, task int) error {
-	old, err := w.run(ctx, w.dir, "rev-parse", "--verify", branchRefPrefix+w.branch)
+	old, err := w.localTip(ctx)
 	if err != nil {
-		return fmt.Errorf("read work branch %s: %w", w.branch, err)
+		return err
 	}
 	tip, err := w.run(ctx, w.dir, "rev-parse", "--verify", branchRefPrefix+w.TaskBranch(task))
 	if err != nil {
@@ -458,14 +496,19 @@ func (w Workbench) fastForward(ctx context.Context, task int) error {
 	if err != nil {
 		return err
 	}
-	if checkout != "" {
-		if _, err := w.run(ctx, checkout, "merge", "--ff-only", "--quiet", branchRefPrefix+w.TaskBranch(task)); err != nil {
+	return w.advance(ctx, checkout, old, tip)
+}
+
+// advance moves the work branch from old to tip, including its clean checkout.
+func (w Workbench) advance(ctx context.Context, checkout, old, tip string) error {
+	if checkout != "" && old != "" {
+		if _, err := w.run(ctx, checkout, "merge", "--ff-only", "--quiet", tip); err != nil {
 			return fmt.Errorf("fast-forward work branch %s in %s: %w", w.branch, checkout, err)
 		}
 		return nil
 	}
 	if _, err := w.run(ctx, w.dir, "update-ref", branchRefPrefix+w.branch, tip, old); err != nil {
-		return fmt.Errorf("fast-forward work branch %s: %w", w.branch, err)
+		return fmt.Errorf("update work branch %s: %w", w.branch, err)
 	}
 	return nil
 }
@@ -531,22 +574,6 @@ func (w Workbench) worktrees(ctx context.Context) ([]tree, error) {
 		}
 	}
 	return trees, nil
-}
-
-// cut creates the work branch at the tip of base on origin, fetched for the
-// purpose. An empty base is origin naming no default branch.
-func (w Workbench) cut(ctx context.Context, base string) error {
-	if base == "" {
-		return errNoDefaultBranch
-	}
-	tip, err := w.fetch(ctx, base)
-	if err != nil {
-		return err
-	}
-	if _, err := w.run(ctx, w.dir, "update-ref", branchRefPrefix+w.branch, tip, ""); err != nil {
-		return fmt.Errorf("create it at origin's %s: %w", base, err)
-	}
-	return nil
 }
 
 // match is a branch that is a work branch by name, and where it exists.
@@ -620,37 +647,45 @@ func lsRemoteRefs(out string) iter.Seq[string] {
 	}
 }
 
-// adopt makes m the work branch: a local copy is kept, one only on origin is
-// created locally from origin's copy, and local and origin copies that have
-// diverged are refused.
-func (w Workbench) adopt(ctx context.Context, m match) error {
+// localTip reads the work branch's current local commit.
+func (w Workbench) localTip(ctx context.Context) (string, error) {
+	tip, err := w.run(ctx, w.dir, "rev-parse", "--verify", branchRefPrefix+w.branch)
+	if err != nil {
+		return "", fmt.Errorf("read work branch %s: %w", w.branch, err)
+	}
+	return tip, nil
+}
+
+// tip returns the local tip, if any, and the commit to adopt for m.
+func (w Workbench) tip(ctx context.Context, m match) (string, string, error) {
+	var ours string
+	if m.local {
+		var err error
+		ours, err = w.localTip(ctx)
+		if err != nil {
+			return "", "", err
+		}
+	}
 	if !m.onOrigin {
-		return nil
+		return ours, ours, nil
 	}
 	theirs, err := w.fetch(ctx, m.name)
 	if err != nil {
-		return err
+		return "", "", err
 	}
 	if !m.local {
-		if _, err := w.run(ctx, w.dir, "update-ref", branchRefPrefix+m.name, theirs, ""); err != nil {
-			return fmt.Errorf("create work branch %s from origin's copy: %w", m.name, err)
-		}
-		return nil
-	}
-	ours, err := w.run(ctx, w.dir, "rev-parse", "--verify", branchRefPrefix+m.name)
-	if err != nil {
-		return fmt.Errorf("read work branch %s: %w", m.name, err)
+		return "", theirs, nil
 	}
 	for _, pair := range [][2]string{{ours, theirs}, {theirs, ours}} {
 		behind, err := w.isAncestor(ctx, pair[0], pair[1])
 		if err != nil {
-			return fmt.Errorf("compare work branch %s with origin's copy: %w", m.name, err)
+			return "", "", fmt.Errorf("compare work branch %s with origin's copy: %w", m.name, err)
 		}
 		if behind {
-			return nil
+			return ours, pair[1], nil
 		}
 	}
-	return fmt.Errorf("work branch %s has diverged from origin's copy: reconcile the two, then run again", m.name)
+	return "", "", fmt.Errorf("work branch %s has diverged from origin's copy: reconcile the two, then run again", m.name)
 }
 
 // behind compares the work branch with the tip of base on origin, fetched for

@@ -15,6 +15,7 @@ import (
 	"github.com/byranZA/smith/internal/agent"
 	"github.com/byranZA/smith/internal/config"
 	"github.com/byranZA/smith/internal/loop"
+	"github.com/byranZA/smith/internal/repofile"
 	"github.com/byranZA/smith/internal/workbench"
 )
 
@@ -69,6 +70,11 @@ func (f *fakeTracker) Run(_ context.Context, name string, args []string, _ io.Re
 	return err
 }
 
+// onlyReadIssue reports whether the tracker was only asked to identify the work branch.
+func (f *fakeTracker) onlyReadIssue(number string) bool {
+	return len(f.ran) == 1 && strings.HasPrefix(f.ran[0], "gh issue view "+number+" ")
+}
+
 // labelList answers gh's label list with the repo's labels, or fails it with labelErr.
 func (f *fakeTracker) labelList(stdout, stderr io.Writer) error {
 	if f.labelErr != "" {
@@ -118,8 +124,8 @@ func inRepo(t *testing.T, w loopWiring) loopWiring {
 	if w.plan == nil {
 		w.plan = planIn(clonedRepo(t))
 	}
-	if w.bench == nil {
-		w.bench = fakeBench
+	if w.source == nil {
+		w.source = fakeSource(fakeBench)
 	}
 	if w.term == nil {
 		w.term = &scriptedTerminal{attended: true}
@@ -144,6 +150,31 @@ type originAt struct {
 func (o originAt) Push(_ context.Context, branch string) error {
 	o.origin.pushed = append(o.origin.pushed, branch+" from "+o.dir)
 	return o.origin.err
+}
+
+// fakeSource supplies the fixture's instructions and defers the fake bench until setup.
+func fakeSource(bench func(context.Context, string, workbench.Request) (loop.Bench, workbench.Lag, error)) func(context.Context, string, workbench.Request) (runSource, error) {
+	return func(ctx context.Context, dir string, req workbench.Request) (runSource, error) {
+		repo := repofile.At(dir)
+		file, err := repofile.Load(repo)
+		if err != nil {
+			return runSource{}, fmt.Errorf("resolve loop settings: %w", err)
+		}
+		prompt, err := promptIn(repo)
+		if err != nil {
+			return runSource{}, err
+		}
+		review, ejected, err := reviewPromptIn(repo)
+		if err != nil {
+			return runSource{}, err
+		}
+		return runSource{
+			instructions: instructions{file: file, prompt: prompt, review: review, ejected: ejected},
+			apply: func(ctx context.Context) (loop.Bench, workbench.Lag, error) {
+				return bench(ctx, dir, req)
+			},
+		}, nil
+	}
 }
 
 // fakeBench sets up a bench of benchAt for req, refusing to when the request names no spec.
@@ -438,7 +469,7 @@ func TestLoopRunRefusesAQualifiedIssueInAnotherRepoBeforeAnyBenchIsSetUp(t *test
 		return fakeBench(ctx, dir, req)
 	}
 
-	_, stderr, code := runLoopRun(t, loopWiring{gh: gh, launcher: claude, lookPath: onPath, bench: bench}, "other/repo#80")
+	_, stderr, code := runLoopRun(t, loopWiring{gh: gh, launcher: claude, lookPath: onPath, source: fakeSource(bench)}, "other/repo#80")
 
 	if code == 0 || len(benched) != 0 || len(claude.handed) != 0 || !strings.Contains(stderr, "other/repo#80 is not in byranZA/smith") {
 		t.Errorf("exit %d, benched %v, handed %v, stderr %q; want non-zero, no bench, no agent run, naming other/repo#80", code, benched, claude.handed, stderr)
@@ -743,8 +774,8 @@ func TestLoopRunRefusesAnUnknownPlaceholderBeforeAnyAgentRuns(t *testing.T) {
 
 	_, stderr, code := runLoopRun(t, w, "42", "--agent", "claude")
 
-	if code == 0 || !strings.Contains(stderr, "{{ISSUE_URL}}") || !strings.Contains(stderr, "known placeholders are {{TASK_NUMBER}}, {{TASK_TITLE}}, {{REPORT_FILE}}, {{SMITH_TOOLS}}\n") || idle.runs != 0 || len(gh.ran) != 0 {
-		t.Errorf("exit %d, stderr %q, %d agent runs, gh ran %v; want non-zero naming the placeholder and the known ones, no agent and no gh", code, stderr, idle.runs, gh.ran)
+	if code == 0 || !strings.Contains(stderr, "{{ISSUE_URL}}") || !strings.Contains(stderr, "known placeholders are {{TASK_NUMBER}}, {{TASK_TITLE}}, {{REPORT_FILE}}, {{SMITH_TOOLS}}\n") || idle.runs != 0 || !gh.onlyReadIssue("42") {
+		t.Errorf("exit %d, stderr %q, %d agent runs, gh ran %v; want non-zero naming the placeholder and the known ones, no agent and only the issue read", code, stderr, idle.runs, gh.ran)
 	}
 }
 
@@ -874,7 +905,7 @@ func TestLoopRunRefusesBeforeAnyAgentRunsWhenTheWorkBranchCannotBeSetUp(t *testi
 		return nil, workbench.Lag{}, errors.New("origin names no default branch")
 	}
 
-	_, stderr, code := runLoopRun(t, loopWiring{gh: gh, launcher: idle, lookPath: onPath, bench: refusing}, "42", "--agent", "claude")
+	_, stderr, code := runLoopRun(t, loopWiring{gh: gh, launcher: idle, lookPath: onPath, source: fakeSource(refusing)}, "42", "--agent", "claude")
 
 	if code == 0 || !strings.Contains(stderr, "origin names no default branch") || idle.runs != 0 {
 		t.Errorf("exit %d, stderr %q, %d agent runs; want non-zero naming the refusal, no agent run", code, stderr, idle.runs)
@@ -899,7 +930,7 @@ func TestLoopRunSetsUpTheWorkBranchFromTheBaseFlagNames(t *testing.T) {
 				return fakeBench(ctx, dir, req)
 			}
 
-			_, stderr, code := runLoopRun(t, loopWiring{gh: gh, launcher: &fakeAgent{gh: gh}, lookPath: onPath, bench: recording}, "42", append([]string{"--agent", "claude"}, tc.flags...)...)
+			_, stderr, code := runLoopRun(t, loopWiring{gh: gh, launcher: &fakeAgent{gh: gh}, lookPath: onPath, source: fakeSource(recording)}, "42", append([]string{"--agent", "claude"}, tc.flags...)...)
 
 			if code != 0 || !slices.Equal(bases, []string{tc.want}) {
 				t.Errorf("exit %d, stderr %q, bases set up from %q; want 0 and %q", code, stderr, bases, []string{tc.want})
@@ -926,7 +957,7 @@ func TestLoopRunSetsUpTheWorkBranchTheBranchFlagNames(t *testing.T) {
 				return fakeBench(ctx, dir, req)
 			}
 
-			_, stderr, code := runLoopRun(t, loopWiring{gh: gh, launcher: &fakeAgent{gh: gh}, lookPath: onPath, bench: recording}, "42", append([]string{"--agent", "claude"}, tc.flags...)...)
+			_, stderr, code := runLoopRun(t, loopWiring{gh: gh, launcher: &fakeAgent{gh: gh}, lookPath: onPath, source: fakeSource(recording)}, "42", append([]string{"--agent", "claude"}, tc.flags...)...)
 
 			if code != 0 || !slices.Equal(branches, []string{tc.want}) {
 				t.Errorf("exit %d, stderr %q, work branches set up as %q; want 0 and %q", code, stderr, branches, []string{tc.want})

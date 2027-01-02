@@ -43,7 +43,7 @@ type loopWiring struct {
 	root     string
 	tmux     session.Runner
 	launcher loop.Launcher
-	bench    func(ctx context.Context, dir string, req workbench.Request) (loop.Bench, workbench.Lag, error)
+	source   func(ctx context.Context, dir string, req workbench.Request) (runSource, error)
 	plan     func(ctx context.Context, dir string, req workbench.Request) (branch, base string, err error)
 	pusher   func(dir string) loop.Pusher
 	preparer loop.Preparer
@@ -90,7 +90,7 @@ func systemLoop() loopWiring {
 		root:     staging.Root,
 		tmux:     connection.System(),
 		launcher: loop.Process{Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr, Mise: mise},
-		bench:    systemBench(os.Getenv),
+		source:   systemSource(os.Getenv),
 		plan: func(ctx context.Context, dir string, req workbench.Request) (string, string, error) {
 			return workbench.Plan(ctx, connection.System(), dir, req)
 		},
@@ -113,23 +113,6 @@ func systemLoop() loopWiring {
 		term:     secret.NewStdTerminal(),
 		signIn:   runStatusCommand,
 		now:      time.Now,
-	}
-}
-
-// systemBench returns what sets up the workbench for req in the repo dir is
-// in, with the real git and the state home getenv's environment places, and
-// returns how far an adopted work branch is behind its base.
-func systemBench(getenv func(string) string) func(ctx context.Context, dir string, req workbench.Request) (loop.Bench, workbench.Lag, error) {
-	return func(ctx context.Context, dir string, req workbench.Request) (loop.Bench, workbench.Lag, error) {
-		state, err := workbench.StateHome(getenv)
-		if err != nil {
-			return nil, workbench.Lag{}, fmt.Errorf("set up the work branch for #%d: %w", req.Number, err)
-		}
-		bench, err := workbench.Setup(ctx, connection.System(), dir, state, req)
-		if err != nil {
-			return nil, workbench.Lag{}, fmt.Errorf("set up the work branch for #%d: %w", req.Number, err)
-		}
-		return bench, bench.Lag(), nil
 	}
 }
 
@@ -162,8 +145,7 @@ func newLoopCmd(w loopWiring) *cobra.Command {
 	return cmd
 }
 
-// repo locates the git repo smith is run from, the one whose repo file and
-// ejected loop prompt the loop verbs read.
+// repo locates the git repo smith is run from.
 func (w loopWiring) repo(ctx context.Context) (repofile.Repo, error) {
 	home, err := w.home()
 	if err != nil {
@@ -220,7 +202,7 @@ func (w loopWiring) personal(onBox bool) (loopfile.File, error) {
 	return file, nil
 }
 
-// repoFile reads the shared settings from the invocation checkout.
+// repoFile reads the settings loop list shows from the invocation checkout.
 func (w loopWiring) repoFile(ctx context.Context) (repofile.File, error) {
 	repo, err := w.repo(ctx)
 	if err != nil {
@@ -231,27 +213,6 @@ func (w loopWiring) repoFile(ctx context.Context) (repofile.File, error) {
 		return repofile.File{}, fmt.Errorf("resolve loop settings: %w", err)
 	}
 	return file, nil
-}
-
-// prompt loads the loop prompt for the repo smith is run from: its ejected
-// copy when it has one, otherwise the built-in.
-func (w loopWiring) prompt(ctx context.Context) (loop.Prompt, error) {
-	repo, err := w.repo(ctx)
-	if err != nil {
-		return "", fmt.Errorf("load loop prompt: %w", err)
-	}
-	return promptIn(repo)
-}
-
-// reviewPrompt loads the review prompt for the repo smith is run from, and
-// reports whether the repo ejected one: its copy when it has one, otherwise
-// the built-in.
-func (w loopWiring) reviewPrompt(ctx context.Context) (prompt loop.ReviewPrompt, ejected bool, err error) {
-	repo, err := w.repo(ctx)
-	if err != nil {
-		return "", false, fmt.Errorf("load review prompt: %w", err)
-	}
-	return reviewPromptIn(repo)
 }
 
 // reviewPromptIn loads the review prompt as repo's checkout holds it.
@@ -284,18 +245,6 @@ func (w loopWiring) origin(settings loop.Settings) (loop.Pusher, error) {
 		return nil, fmt.Errorf("find the repo to push from: %w", err)
 	}
 	return w.pusher(dir), nil
-}
-
-// workbench sets up the work branch for execution in the repo smith is run
-// in, the one branch names or, when it is empty, the execution's own, cutting a
-// missing one from base, or from origin's default branch when base is empty,
-// before any agent runs, and returns how far an adopted one is behind its base.
-func (w loopWiring) workbench(ctx context.Context, execution tracker.Execution, branch, base string) (loop.Bench, workbench.Lag, error) {
-	dir, err := w.workdir()
-	if err != nil {
-		return nil, workbench.Lag{}, fmt.Errorf("find the repo to work in: %w", err)
-	}
-	return w.bench(ctx, dir, workbench.Request{Number: execution.Number, Title: execution.Title, Branch: branch, Base: base})
 }
 
 // warnOfLabels writes a warning for each triage label the repo file sets that
@@ -460,11 +409,16 @@ func newLoopRunCmd(w loopWiring) *cobra.Command {
 		Long: help(`Work an execution, a spec's tasks or a single task, handing each available
 task to a coding agent in its own task worktree, so no agent works in the
 checkout the loop runs from. Each closed task is merged into the execution's
-work branch, which is pushed to origin. A clean checkout that has the work
+work branch, which is pushed to origin by default. A clean checkout that has the work
 branch checked out, the one the loop runs from included, is fast-forwarded
 with it. --interactive hands the next task alone to an agent attached to this
 terminal. Run here in the foreground, it exits 0 only when the execution is
 complete, or the interactive run's task was closed.
+
+A local run reads .smith/repo.yaml, .smith/prompt.md and .smith/review.md
+from the commit where the work branch starts. Commit changes there before
+running. For a new branch, Smith reads the fetched base. It checks all three
+files before looking up agents and uses built-in defaults for missing files.
 
 Interactive work, unattended work and review request maximum permissions even
 locally, with or without a stack. --interactive lets you steer the work at the
@@ -579,7 +533,7 @@ started again.`, "With nobody at the terminal, --interactive refuses at once, na
 	cmd.Flags().IntVar(&limits.MaxIterations, "max-iterations", limits.MaxIterations, "most agent runs the loop makes in all (default: no cap; 0 is no cap)")
 	cmd.Flags().IntVar(&limits.MaxAttempts, "max-attempts", limits.MaxAttempts, "most agent runs each task or review gets (default: 2)")
 	cmd.Flags().BoolVar(&interactive, "interactive", false, "run the next task alone, with the agent attached to this terminal")
-	cmd.Flags().StringVar(&branch, "branch", "", "the work branch, used exactly as named (default: the spec's or task's smith/<n>-<slug> branch)")
+	cmd.Flags().StringVar(&branch, "branch", "", "the exact work branch name (default: the unique local or origin match by issue number, else smith/<n>-<slug>)")
 	cmd.Flags().StringVar(&base, "base", "", "the branch on origin a new work branch is cut from (default: origin's default branch)")
 	cmd.Flags().BoolVar(&flags.Stack, "stack", false, "off a box, bring the repo file's stack up before the agent and down at the end, as a box always does")
 	cmd.Flags().BoolVar(&noPush, "no-push", false, "push nothing after each closed task, over the repo file")
@@ -597,25 +551,21 @@ started again.`, "With nobody at the terminal, --interactive refuses at once, na
 // up and the execution is what was admitted, if anything, so the run can be
 // aborted. Interactive, it checks only the agent of the task it will hand out.
 func (w loopWiring) prepare(cmd *cobra.Command, ref tracker.Ref, l *loop.Loop, flags loop.Flags, branch, base string, interactive bool, personal loopfile.File) (tracker.Execution, error) {
-	file, err := w.repoFile(cmd.Context())
+	settings, presets, err := loop.ResolvePersonal(flags, personal)
+	if err != nil {
+		return tracker.Execution{}, fmt.Errorf("resolve loop settings: %w", err)
+	}
+	source, err := w.selectSource(cmd.Context(), ref, branch, base)
 	if err != nil {
 		return tracker.Execution{}, err
 	}
-	settings, presets, err := loop.ResolveSettings(flags, file, personal)
+	settings, err = settings.WithRepo(flags, source.file)
 	if err != nil {
 		return tracker.Execution{}, fmt.Errorf("resolve loop settings: %w", err)
 	}
 	if flags.NoReview {
 		_, l.NoReview = presets.Review()
 		presets = presets.WithoutReview()
-	}
-	prompt, err := w.prompt(cmd.Context())
-	if err != nil {
-		return tracker.Execution{}, err
-	}
-	reviewPrompt, ejected, err := w.reviewPrompt(cmd.Context())
-	if err != nil {
-		return tracker.Execution{}, err
 	}
 	if err := w.refuseHeldStack(cmd, settings); err != nil {
 		return tracker.Execution{}, err
@@ -624,18 +574,18 @@ func (w loopWiring) prepare(cmd *cobra.Command, ref tracker.Ref, l *loop.Loop, f
 	if err != nil {
 		return tracker.Execution{}, err
 	}
-	if err := checkAgents(cmd, presets, admitted.execution, interactive, ejected, w.lookPath); err != nil {
+	if err := checkAgents(cmd, presets, admitted.execution, interactive, source.ejected, w.lookPath); err != nil {
 		return admitted.execution, err
 	}
-	l.Tracker, l.Presets, l.Prompt = admitted.github, presets, prompt
+	l.Tracker, l.Presets, l.Prompt = admitted.github, presets, source.prompt
 	l.Limits.MaxIterations, l.Limits.MaxAttempts = settings.MaxIterations, settings.MaxAttempts
 	if resolved, ok := presets.Review(); ok {
-		l.Review = &loop.Review{Preset: resolved, Prompt: reviewPrompt}
+		l.Review = &loop.Review{Preset: resolved, Prompt: source.review}
 	}
 	if l.Pusher, err = w.origin(settings); err != nil {
 		return admitted.execution, err
 	}
-	bench, lag, err := w.workbench(cmd.Context(), admitted.execution, branch, base)
+	bench, lag, err := source.apply(cmd.Context())
 	if err != nil {
 		return admitted.execution, err
 	}

@@ -56,7 +56,7 @@ func TestLoopRunSetsUpAStandaloneTaskOnTheBranchFlagNames(t *testing.T) {
 		return fakeBench(ctx, dir, req)
 	}
 
-	_, stderr, code := runLoopRun(t, loopWiring{gh: gh, launcher: &fakeAgent{gh: gh}, lookPath: onPath, bench: recording}, "80", "--agent", "claude", "--branch", "fix/x")
+	_, stderr, code := runLoopRun(t, loopWiring{gh: gh, launcher: &fakeAgent{gh: gh}, lookPath: onPath, source: fakeSource(recording)}, "80", "--agent", "claude", "--branch", "fix/x")
 
 	want := []workbench.Request{{Number: 80, Title: "Task 80", Branch: "fix/x"}}
 	if code != 0 || !slices.Equal(requests, want) {
@@ -100,7 +100,7 @@ func TestLoopRunRefusesAnUnavailableTaskBeforeAnyWorkBranchIsSetUp(t *testing.T)
 				return fakeBench(ctx, dir, req)
 			}
 
-			_, stderr, code := runLoopRun(t, loopWiring{gh: gh, launcher: claude, lookPath: onPath, bench: recording}, "80")
+			_, stderr, code := runLoopRun(t, loopWiring{gh: gh, launcher: claude, lookPath: onPath, source: fakeSource(recording)}, "80")
 
 			if code == 0 || !strings.HasSuffix(stderr, tc.want) || len(claude.handed) != 0 || len(requests) != 0 {
 				t.Errorf("exit %d, stderr %q, handed %v, work branches set up for %+v; want non-zero ending %q, no agent run and no work branch", code, stderr, claude.handed, requests, tc.want)
@@ -146,7 +146,7 @@ func TestLoopRunWorksAChildTaskAloneOnItsParentsWorkBranch(t *testing.T) {
 		return fakeBench(ctx, dir, req)
 	}
 
-	stdout, stderr, code := runLoopRun(t, loopWiring{gh: gh, launcher: claude, lookPath: onPath, bench: recording}, "44", "--agent", "claude")
+	stdout, stderr, code := runLoopRun(t, loopWiring{gh: gh, launcher: claude, lookPath: onPath, source: fakeSource(recording)}, "44", "--agent", "claude")
 
 	want := claudeSettings + "task #44 complete\n" + workBranch
 	wantRequests := []workbench.Request{{Number: 42, Title: "Spec: the loop"}}
@@ -223,7 +223,7 @@ func TestLoopRunRefusesASpecWithNoTasks(t *testing.T) {
 		return fakeBench(ctx, dir, req)
 	}
 
-	_, stderr, code := runLoopRun(t, loopWiring{gh: gh, launcher: claude, lookPath: onPath, bench: recording}, "76")
+	_, stderr, code := runLoopRun(t, loopWiring{gh: gh, launcher: claude, lookPath: onPath, source: fakeSource(recording)}, "76")
 
 	if code == 0 || !strings.HasSuffix(stderr, "#76 has no tasks\n") || len(claude.handed) != 0 || len(requests) != 0 {
 		t.Errorf("exit %d, stderr %q, handed %v, work branches set up for %+v; want non-zero ending %q, no agent run and no work branch", code, stderr, claude.handed, requests, "#76 has no tasks\n")

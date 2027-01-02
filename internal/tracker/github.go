@@ -259,21 +259,46 @@ func (g GitHub) single(ctx context.Context, viewed issue) (Execution, error) {
 	if err != nil {
 		return Execution{}, err
 	}
+	head, err := g.branchIssue(ctx, viewed)
+	if err != nil {
+		return Execution{}, err
+	}
+	if head.Number == only.Number {
+		return Execution{Number: only.Number, Title: only.Title, Single: true, Tasks: []Task{only}, Reviewed: viewed.labelled(reviewedLabel), Reviewing: viewed.labelled(reviewingLabel), Comments: viewed.commentsOf()}, nil
+	}
+	return Execution{Number: head.Number, Title: head.Title, Single: true, Tasks: []Task{only}}, nil
+}
+
+// WorkBranchIssue identifies the issue naming the work branch before triage labels are known.
+func (g GitHub) WorkBranchIssue(ctx context.Context, number int) (int, string, error) {
+	viewed, err := g.view(ctx, Ref{Number: number}, specFields)
+	if err != nil {
+		return 0, "", err
+	}
+	if viewed.isSpec(Labels{}) {
+		return viewed.Number, viewed.Title, nil
+	}
+	head, err := g.branchIssue(ctx, viewed)
+	return head.Number, head.Title, err
+}
+
+// branchIssue returns the immediate parent of a task, or the task itself.
+func (g GitHub) branchIssue(ctx context.Context, viewed issue) (issue, error) {
 	if viewed.Parent == nil {
 		if n, _ := fallbackLinks(viewed.Body); n != 0 {
 			head, err := g.view(ctx, Ref{Number: n}, "number,title")
 			if err != nil {
-				return Execution{}, fmt.Errorf("read the parent #%d of task #%d: %w", n, viewed.Number, err)
+				return issue{}, fmt.Errorf("read the parent #%d of task #%d: %w", n, viewed.Number, err)
 			}
-			return Execution{Number: head.Number, Title: head.Title, Single: true, Tasks: []Task{only}}, nil
+			return head, nil
 		}
-		return Execution{Number: only.Number, Title: only.Title, Single: true, Tasks: []Task{only}, Reviewed: viewed.labelled(reviewedLabel), Reviewing: viewed.labelled(reviewingLabel), Comments: viewed.commentsOf()}, nil
+		return viewed, nil
 	}
 	repo := viewed.repo()
 	if ref := (issueNode{Number: viewed.Parent.Number, URL: viewed.Parent.URL}).ref().in(repo); ref.Repo != "" {
-		return Execution{}, &ForeignError{Ref: ref, Repo: repo}
+		return issue{}, &ForeignError{Ref: ref, Repo: repo}
 	}
-	return Execution{Number: viewed.Parent.Number, Title: viewed.Parent.Title, Single: true, Tasks: []Task{only}}, nil
+	return issue{Number: viewed.Parent.Number, Title: viewed.Parent.Title}, nil
 }
 
 // Task reads issue number as a task as it stands now, with its blockers,

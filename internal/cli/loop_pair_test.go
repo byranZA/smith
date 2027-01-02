@@ -51,7 +51,7 @@ func TestLoopRunInteractivePairsOnAChildHumanTaskOnItsParentsWorkBranch(t *testi
 		return fakeBench(ctx, dir, req)
 	}
 
-	_, stderr, code := runLoopRun(t, loopWiring{gh: gh, launcher: claude, lookPath: onPath, bench: recording}, "44", "--agent", "claude", "--interactive")
+	_, stderr, code := runLoopRun(t, loopWiring{gh: gh, launcher: claude, lookPath: onPath, source: fakeSource(recording)}, "44", "--agent", "claude", "--interactive")
 
 	wantRequests := []workbench.Request{{Number: 42, Title: "Spec: the loop"}}
 	if code != 0 || !slices.Equal(claude.handed, []string{"44"}) || !slices.Equal(requests, wantRequests) {

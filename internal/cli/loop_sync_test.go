@@ -149,9 +149,9 @@ func TestRelayedSessionsKeepTheirOwnSettingsAfterDisconnect(t *testing.T) {
 			findings:       filepath.Join(t.TempDir(), "review-42.json"),
 		}
 		root.launcher = launcher
-		root.bench = func(_ context.Context, _ string, req workbench.Request) (loop.Bench, workbench.Lag, error) {
+		root.source = fakeSource(func(_ context.Context, _ string, req workbench.Request) (loop.Bench, workbench.Lag, error) {
 			return reviewingBench{benchAt: benchAt{branch: req.Branch}, file: launcher.findings}, workbench.Lag{}, nil
-		}
+		})
 		run := slices.Index(argv, "run")
 		if run < 0 {
 			t.Fatalf("tmux command %q, want loop run", argv)

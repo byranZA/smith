@@ -237,7 +237,9 @@ func (w loopWiring) effective(cmd *cobra.Command, env session.Env, clone string,
 	var file repofile.File
 	var ejected bool
 	if source.Dir == "" {
-		file, ejected, err = w.committed(cmd, clone, source.Ref)
+		var files instructions
+		files, err = committedInstructions(cmd.Context(), w.git, clone, source.Ref)
+		file, ejected = files.file, files.ejected
 	} else {
 		file, ejected, err = w.checkedOut(cmd.Context(), source.Dir)
 	}
@@ -273,25 +275,6 @@ func (w loopWiring) checkedOut(ctx context.Context, dir string) (repofile.File, 
 	}
 	_, ejected, err := reviewPromptIn(repo)
 	return file, ejected, err
-}
-
-// committed reads the repo file and checks the prompts at ref without a checkout.
-func (w loopWiring) committed(cmd *cobra.Command, clone, ref string) (repofile.File, bool, error) {
-	commit, err := repofile.Committed(cmd.Context(), w.git, clone, ref)
-	if err != nil {
-		return repofile.File{}, false, fmt.Errorf("resolve loop settings: %w", err)
-	}
-	if commit.Ejected {
-		if _, err := loop.ParsePrompt(ref+":.smith/prompt.md", commit.Prompt); err != nil {
-			return repofile.File{}, false, fmt.Errorf("load loop prompt: %w", err)
-		}
-	}
-	if commit.ReviewEjected {
-		if _, err := loop.ParseReviewPrompt(ref+":.smith/review.md", commit.ReviewPrompt); err != nil {
-			return repofile.File{}, false, fmt.Errorf("load review prompt: %w", err)
-		}
-	}
-	return commit.File, commit.ReviewEjected, nil
 }
 
 // dirExec launches commands from dir, the way gh finds the repo whose issues

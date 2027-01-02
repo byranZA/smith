@@ -26,7 +26,7 @@ func gitIn(t *testing.T, dir string, args ...string) string {
 
 // committingAgent is a fakeAgent that first commits a file named for its task in the directory it runs in.
 type committingAgent struct {
-	fakeAgent
+	recordingAgent
 	t *testing.T
 }
 
@@ -37,7 +37,7 @@ func (c *committingAgent) Launch(ctx context.Context, cmd agent.Command) error {
 	}
 	gitIn(c.t, cmd.Dir, "add", task+".txt")
 	gitIn(c.t, cmd.Dir, "commit", "-m", "task "+task)
-	return c.fakeAgent.Launch(ctx, cmd)
+	return c.recordingAgent.Launch(ctx, cmd)
 }
 
 // stateIn is an environment lookup whose XDG_STATE_HOME is xdg and whose HOME is unset.
@@ -62,7 +62,7 @@ func TestLoopRunWorksATaskOfANonBareCloneInTheStateHome(t *testing.T) {
 	w := loopWiring{
 		gh:       gh,
 		launcher: claude,
-		bench:    systemBench(stateIn(xdg)),
+		source:   systemSource(stateIn(xdg)),
 		pusher:   func(dir string) loop.Pusher { return loop.Origin{Git: connection.System(), Dir: dir} },
 		lookPath: onPath,
 		git:      connection.System(),
@@ -95,8 +95,8 @@ func TestLoopRunLandsEachTaskOnANewWorkBranchAndPushesItLeavingTheCheckoutAlone(
 	gh := &fakeTracker{issues: map[string]string{"42": specJSON(43, 44), "43": taskJSON(43, "OPEN", "ready-for-agent"), "44": taskJSON(44, "OPEN", "ready-for-agent")}}
 	w := loopWiring{
 		gh:       gh,
-		launcher: &committingAgent{fakeAgent: fakeAgent{gh: gh}, t: t},
-		bench:    systemBench(stateIn(t.TempDir())),
+		launcher: &committingAgent{recordingAgent: recordingAgent{fakeAgent: fakeAgent{gh: gh}}, t: t},
+		source:   systemSource(stateIn(t.TempDir())),
 		pusher:   func(dir string) loop.Pusher { return loop.Origin{Git: connection.System(), Dir: dir} },
 		lookPath: onPath,
 		git:      connection.System(),
@@ -133,11 +133,11 @@ func TestLoopRunInteractiveWorksTheTaskInAWorktreeThenLandsAndPushesItLeavingThe
 	}
 	before := checkout()
 	gh := &fakeTracker{issues: map[string]string{"42": specJSON(43, 44), "43": taskJSON(43, "OPEN", "ready-for-agent"), "44": taskJSON(44, "OPEN", "ready-for-agent")}}
-	claude := &committingAgent{fakeAgent: fakeAgent{gh: gh}, t: t}
+	claude := &committingAgent{recordingAgent: recordingAgent{fakeAgent: fakeAgent{gh: gh}}, t: t}
 	w := loopWiring{
 		gh:       gh,
 		launcher: claude,
-		bench:    systemBench(stateIn(t.TempDir())),
+		source:   systemSource(stateIn(t.TempDir())),
 		pusher:   func(dir string) loop.Pusher { return loop.Origin{Git: connection.System(), Dir: dir} },
 		lookPath: onPath,
 		git:      connection.System(),
@@ -155,5 +155,172 @@ func TestLoopRunInteractiveWorksTheTaskInAWorktreeThenLandsAndPushesItLeavingThe
 	}
 	if after := checkout(); !slices.Equal(after, before) {
 		t.Errorf("operator's checkout branch, HEAD and status = %q, want them unchanged as %q", after, before)
+	}
+}
+
+// localRun uses real Git for the run and its task worktrees.
+func localRun(t *testing.T, clone string, gh *fakeTracker, agent loop.Launcher) loopWiring {
+	t.Helper()
+	return loopWiring{
+		gh: gh, launcher: agent, lookPath: onPath, git: connection.System(),
+		workdir: func() (string, error) { return clone, nil },
+		source:  systemSource(stateIn(t.TempDir())),
+	}
+}
+
+func TestLoopRunUsesTheRenamedWorkBranchDespiteABrokenBase(t *testing.T) {
+	t.Parallel()
+	clone := clonedRepo(t)
+	writeRepoFile(t, clone, "repo.yaml", "push: [\n")
+	gitIn(t, clone, "add", ".smith")
+	gitIn(t, clone, "commit", "-m", "broken base")
+	gitIn(t, clone, "push", "origin", "main")
+	gitIn(t, clone, "switch", "-c", "smith/42-old-title")
+	writeRepoFile(t, clone, "repo.yaml", "push: false\n")
+	writeRepoFile(t, clone, "prompt.md", "From work: issue **#{{TASK_NUMBER}} now")
+	gitIn(t, clone, "add", ".smith")
+	gitIn(t, clone, "commit", "-m", "work instructions")
+	tip := gitIn(t, clone, "rev-parse", "HEAD")
+	gitIn(t, clone, "push", "origin", "HEAD")
+	gitIn(t, clone, "switch", "main")
+	gitIn(t, clone, "branch", "-D", "smith/42-old-title")
+	gh := readySpec()
+	agent := &committingAgent{recordingAgent: recordingAgent{fakeAgent: fakeAgent{gh: gh}}, t: t}
+	w := localRun(t, clone, gh, agent)
+
+	stdout, stderr, code := runLoopRun(t, w, "42", "--agent", "claude")
+
+	if code != 0 || !strings.Contains(stdout, "push:   off (repo file)") || len(agent.commands) != 1 {
+		t.Fatalf("loop run exited %d, stdout %q, stderr %q, launches %d, want push off and one launch", code, stdout, stderr, len(agent.commands))
+	}
+	if got := agent.commands[0].Args; !slices.Contains(got, "From work: issue **#43 now") {
+		t.Errorf("agent arguments = %q, want the work branch prompt", got)
+	}
+	if got := gitIn(t, clone, "rev-parse", "smith/42-old-title^"); got != tip {
+		t.Errorf("first task parent = %s, want %s", got, tip)
+	}
+}
+
+func TestLoopRunRejectsInvalidCommittedInstructionsBeforeAgentLookup(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		file, content string
+	}{
+		{"repo.yaml", "push: [\n"},
+		{"prompt.md", "{{UNKNOWN}}"},
+		{"review.md", "{{UNKNOWN}}"},
+	} {
+		t.Run(tt.file, func(t *testing.T) {
+			t.Parallel()
+			clone := clonedRepo(t)
+			gitIn(t, clone, "switch", "-c", "team/docs")
+			writeRepoFile(t, clone, tt.file, tt.content)
+			gitIn(t, clone, "add", ".smith")
+			gitIn(t, clone, "commit", "-m", "invalid instructions")
+			gitIn(t, clone, "push", "origin", "HEAD")
+			gitIn(t, clone, "switch", "main")
+			gitIn(t, clone, "branch", "-D", "team/docs")
+			agent := &idleAgent{}
+			w := localRun(t, clone, readySpec(), agent)
+			w.lookPath = func(name string) (string, error) {
+				t.Fatalf("looked up %s before rejecting %s", name, tt.file)
+				return "", nil
+			}
+
+			_, stderr, code := runLoopRun(t, w, "42", "--branch", "team/docs", "--agent", "claude")
+
+			if code == 0 || !strings.Contains(stderr, ".smith/"+tt.file) || agent.runs != 0 {
+				t.Errorf("loop run exited %d, stderr %q, launches %d, want refusal naming %s before launch", code, stderr, agent.runs, tt.file)
+			}
+			if got := gitIn(t, clone, "branch", "--format=%(refname:short)"); got != "main" {
+				t.Errorf("local branches = %q, want only main", got)
+			}
+		})
+	}
+}
+
+// pushInstructions publishes a commit on origin without keeping a local branch.
+func pushInstructions(t *testing.T, clone, branch, prompt string) string {
+	t.Helper()
+	gitIn(t, clone, "switch", "-c", branch)
+	writeRepoFile(t, clone, "prompt.md", prompt)
+	gitIn(t, clone, "add", ".smith")
+	gitIn(t, clone, "commit", "-m", branch)
+	tip := gitIn(t, clone, "rev-parse", "HEAD")
+	gitIn(t, clone, "push", "origin", "HEAD")
+	gitIn(t, clone, "switch", "main")
+	gitIn(t, clone, "branch", "-D", branch)
+	return tip
+}
+
+func TestLoopRunStartsFromTheSelectedCommitDespiteCheckoutEdits(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, branch, source string
+		flags                []string
+	}{
+		{"new from release", "smith/42-the-loop", "release", []string{"--base", "release"}},
+		{"exact name despite ambiguity", "team/docs", "team/docs", []string{"--branch", "team/docs"}},
+		{"absent explicit name", "team/new", "release", []string{"--branch", "team/new", "--base", "release"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			clone := clonedRepo(t)
+			if tt.branch != "smith/42-the-loop" {
+				gitIn(t, clone, "branch", "smith/42-local")
+				gitIn(t, clone, "push", "origin", "HEAD:smith/42-remote")
+			}
+			tip := pushInstructions(t, clone, tt.source, "Committed: issue **#{{TASK_NUMBER}} now")
+			writeRepoFile(t, clone, "prompt.md", "{{INVALID}}")
+			writeRepoFile(t, clone, "repo.yaml", "push: false\n")
+			gh := readySpec()
+			agent := &committingAgent{recordingAgent: recordingAgent{fakeAgent: fakeAgent{gh: gh}}, t: t}
+			w := localRun(t, clone, gh, agent)
+
+			stdout, stderr, code := runLoopRun(t, w, "42", append([]string{"--agent", "claude"}, tt.flags...)...)
+
+			if code != 0 || !strings.Contains(stdout, "push:   on (built-in default)") || len(agent.commands) != 1 {
+				t.Fatalf("loop run exited %d, stdout %q, stderr %q, launches %d, want default push and one launch", code, stdout, stderr, len(agent.commands))
+			}
+			if got := agent.commands[0].Args; !slices.Contains(got, "Committed: issue **#43 now") {
+				t.Errorf("agent arguments = %q, want the committed prompt", got)
+			}
+			if got := gitIn(t, clone, "rev-parse", tt.branch+"^"); got != tip {
+				t.Errorf("first task parent = %s, want %s", got, tip)
+			}
+		})
+	}
+}
+
+func TestLoopRunRejectsAmbiguousOrProtectedBranchesBeforeLaunch(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name        string
+		flags, want []string
+	}{
+		{"ambiguous", nil, []string{"smith/42-local", "smith/42-remote"}},
+		{"default", []string{"--branch", "main"}, []string{"main", "default branch"}},
+		{"base", []string{"--branch", "release"}, []string{"release", "base"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			clone := clonedRepo(t)
+			gitIn(t, clone, "branch", "smith/42-local")
+			gitIn(t, clone, "push", "origin", "HEAD:smith/42-remote", "HEAD:release")
+			before := gitIn(t, clone, "for-each-ref", "refs/heads")
+			agent := &idleAgent{}
+			w := localRun(t, clone, readySpec(), agent)
+
+			_, stderr, code := runLoopRun(t, w, "42", append([]string{"--base", "release", "--agent", "claude"}, tt.flags...)...)
+
+			if code == 0 || agent.runs != 0 || gitIn(t, clone, "for-each-ref", "refs/heads") != before {
+				t.Errorf("loop run exited %d, stderr %q, launches %d, want refusal before changing branches or launching", code, stderr, agent.runs)
+			}
+			for _, name := range tt.want {
+				if !strings.Contains(stderr, name) {
+					t.Errorf("stderr = %q, want %q", stderr, name)
+				}
+			}
+		})
 	}
 }

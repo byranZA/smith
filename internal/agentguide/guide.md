@@ -12,7 +12,7 @@ The operator brings a **box**, a fresh Ubuntu VPS. `smith machine setup` provisi
 
 Work on a box happens in **sessions**: a `tmux` session in a worktree on one branch. A session has one **driver**, a human (`smith session start`) or the loop (`smith loop run <box> <issue>`). Attaching shows either live.
 
-The **loop** works one spec to completion. You write a **spec** on GitHub and split it into **tasks**, one sub-issue each. The loop hands one task at a time to a coding agent, checks afterwards whether the task closed, and merges each task branch into the spec's **work branch**. It pushes that branch and nothing else, and it reports how it ended as an **outcome**. The operator then reviews the work branch and proposes it back to the base branch.
+The **loop** works one spec to completion. You write a **spec** on GitHub and split it into **tasks**, one sub-issue each. The loop hands one task at a time to a coding agent, checks afterwards whether the task closed, and merges each task branch into the spec's **work branch**. It pushes that branch by default, and it reports how it ended as an **outcome**. The operator then reviews the work branch and proposes it back to the base branch.
 
 ## Glossary
 
@@ -67,7 +67,7 @@ smith init --agent codex
 smith loop run 42 --agent codex
 ```
 
-`loop run <box>` starts a loop-driven session on the box and returns; the loop runs on without you. A run in a checkout without a box name runs in the foreground, on this machine.
+`loop run <box>` starts a loop-driven session on the box and returns; the loop runs on without you. A run in a checkout without a box name runs in the foreground, on this machine. Commit `.smith/repo.yaml` and any ejected prompts to the work branch before running. Smith reads them from the same commit the first new task starts from, using the fetched base for a new branch. Uncommitted edits have no effect on these instructions.
 
 ### Use Google Antigravity
 
@@ -110,7 +110,7 @@ Ask smith which work branch a run would use. `loop list` only reads, so it creat
 smith loop list 42
 ```
 
-The `branch:` line names the work branch (`smith/<n>-<slug>`) and `base:` the branch a new one is cut from. If the branch does not exist yet, cut it from the base, commit the docs on it and push it to `origin`. A later `smith loop run` adopts the existing branch by its number, so the docs are in what every task is cut from. Pass `--branch` to `loop list` and `loop run` alike to use a branch of your own naming.
+The `branch:` line names the work branch (`smith/<n>-<slug>`) and `base:` the branch a new one is cut from. If the branch does not exist yet, cut it from the base, commit the docs on it and push it to `origin`. A local `smith loop run` adopts the unique branch matching the issue number across local branches and origin, even after a title change. If multiple names match, choose one with `--branch`. Pass `--branch` to `loop list` and `loop run` alike to use a branch of your own naming.
 
 ### The attempt report an ejected loop prompt asks for
 

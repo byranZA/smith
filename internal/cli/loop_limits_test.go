@@ -177,9 +177,9 @@ func TestLoopRunGivesTheReviewTheLoopFileAttempts(t *testing.T) {
 	gh := &fakeTracker{issues: map[string]string{"42": specJSON(43), "43": taskJSON(43, "CLOSED", "ready-for-agent")}}
 	w := loopWith(t, gh, idle, opusLoopFile+"  review: codex\nlimits:\n  task_attempts: 3\n")
 	findings := filepath.Join(t.TempDir(), "smith", "review-42.json")
-	w.bench = func(_ context.Context, _ string, req workbench.Request) (loop.Bench, workbench.Lag, error) {
+	w.source = fakeSource(func(_ context.Context, _ string, req workbench.Request) (loop.Bench, workbench.Lag, error) {
 		return reviewingBench{benchAt: benchAt{branch: workbench.Branch(req.Number, req.Title)}, file: findings}, workbench.Lag{}, nil
-	}
+	})
 
 	stdout, stderr, code := runLoopRun(t, w, "42")
 
@@ -207,9 +207,9 @@ func TestLoopRunSharesThePersonalCapAcrossTasksAndReview(t *testing.T) {
 			launcher := &recordingAgent{fakeAgent: fakeAgent{gh: gh}}
 			w := loopWith(t, gh, launcher, opusLoopFile+"  review: codex\nlimits: {agent_runs: 5, task_attempts: 1}\n")
 			findings := filepath.Join(t.TempDir(), "review-42.json")
-			w.bench = func(_ context.Context, _ string, req workbench.Request) (loop.Bench, workbench.Lag, error) {
+			w.source = fakeSource(func(_ context.Context, _ string, req workbench.Request) (loop.Bench, workbench.Lag, error) {
 				return reviewingBench{benchAt: benchAt{branch: workbench.Branch(req.Number, req.Title)}, file: findings}, workbench.Lag{}, nil
-			}
+			})
 
 			stdout, stderr, code := runLoopRun(t, w, "42")
 

@@ -1039,3 +1039,78 @@ func TestPlanRefusesAMissingWorkBranchWhenOriginNamesNoDefaultBranch(t *testing.
 		t.Errorf("Plan() error = %v; want it to name the missing default branch and its fix", err)
 	}
 }
+
+func TestSelectPinsTheOriginTipWithoutCreatingTheWorkBranch(t *testing.T) {
+	t.Parallel()
+	clone, remote := cloned(t)
+	git(t, clone, "switch", "-c", "team/docs")
+	tip := commitIn(t, clone, "docs")
+	git(t, clone, "push", "origin", "HEAD")
+	git(t, clone, "switch", "main")
+	git(t, clone, "branch", "-D", "team/docs")
+	req := workbench.Request{Number: 430, Branch: "team/docs"}
+
+	selection, err := workbench.Select(t.Context(), connection.System(), clone, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := git(t, clone, "branch", "--list", "team/docs"); got != "" {
+		t.Fatalf("Select created %q", got)
+	}
+	git(t, clone, "switch", "--detach", tip)
+	commitIn(t, clone, "later")
+	git(t, clone, "push", "origin", "HEAD:team/docs")
+	if got := git(t, remote, "rev-parse", "team/docs"); got == tip {
+		t.Fatal("origin did not move")
+	}
+	bench, err := selection.Apply(t.Context(), stateOf(clone))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := git(t, clone, "rev-parse", bench.WorkBranch()); got != tip || selection.Commit() != tip {
+		t.Errorf("selected %s, applied %s, want %s", selection.Commit(), got, tip)
+	}
+}
+
+func TestSelectUsesTheIncomingCommitForAWorkBranchBehindOrigin(t *testing.T) {
+	t.Parallel()
+	clone, _ := cloned(t)
+	git(t, clone, "branch", "smith/430-old")
+	tip := commitIn(t, clone, "incoming")
+	git(t, clone, "push", "origin", "HEAD:smith/430-old")
+
+	selection, err := workbench.Select(t.Context(), connection.System(), clone, spec430)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := selection.Commit(); got != tip {
+		t.Fatalf("Select() chose %s, want %s", got, tip)
+	}
+	bench, err := selection.Apply(t.Context(), stateOf(clone))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := git(t, clone, "rev-parse", bench.WorkBranch()); got != tip {
+		t.Errorf("work branch = %s, want %s", got, tip)
+	}
+}
+
+func TestApplyRefusesAWorkBranchThatMovedAfterSelection(t *testing.T) {
+	t.Parallel()
+	clone, _ := cloned(t)
+	git(t, clone, "switch", "-c", "smith/430-old")
+	selection, err := workbench.Select(t.Context(), connection.System(), clone, spec430)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tip := commitIn(t, clone, "another-writer")
+
+	_, err = selection.Apply(t.Context(), stateOf(clone))
+
+	if err == nil || !strings.Contains(err.Error(), "smith/430-old") {
+		t.Errorf("Apply() error = %v, want a refusal naming smith/430-old", err)
+	}
+	if got := git(t, clone, "rev-parse", "HEAD"); got != tip {
+		t.Errorf("work branch = %s, want %s", got, tip)
+	}
+}

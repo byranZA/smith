@@ -29,10 +29,10 @@ func presetTask(n int, state string, presets ...string) string {
 // countingBench counts the work branches w sets up.
 func countingBench(w loopWiring) (loopWiring, *int) {
 	var benches int
-	w.bench = func(ctx context.Context, dir string, req workbench.Request) (loop.Bench, workbench.Lag, error) {
+	w.source = fakeSource(func(ctx context.Context, dir string, req workbench.Request) (loop.Bench, workbench.Lag, error) {
 		benches++
 		return fakeBench(ctx, dir, req)
-	}
+	})
 	return w, &benches
 }
 
@@ -63,7 +63,7 @@ func TestLoopRunRequiresAnAgentForEveryOpenAgentTaskBeforeLaunch(t *testing.T) {
 				lookPath: onPath,
 				git:      connection.System(),
 				workdir:  func() (string, error) { return clone, nil },
-				bench:    systemBench(stateIn(t.TempDir())),
+				source:   systemSource(stateIn(t.TempDir())),
 				plan:     planIn(clone),
 			}
 
@@ -424,9 +424,9 @@ func TestLoopRunSendsPiTheEjectedReviewPrompt(t *testing.T) {
 	file := strings.Replace(opusLoopFile, "presets:\n", piPreset, 1) + "  review: pirev\n"
 	w := loopWith(t, gh, launcher, file+"limits:\n  task_attempts: 1\n")
 	findings := filepath.Join(t.TempDir(), "review-42.json")
-	w.bench = func(_ context.Context, _ string, req workbench.Request) (loop.Bench, workbench.Lag, error) {
+	w.source = fakeSource(func(_ context.Context, _ string, req workbench.Request) (loop.Bench, workbench.Lag, error) {
 		return reviewingBench{benchAt: benchAt{branch: workbench.Branch(req.Number, req.Title)}, file: findings}, workbench.Lag{}, nil
-	}
+	})
 	ejectReviewPrompt(t, w, "Run our review skill; write {{FINDINGS_FILE}}.")
 
 	_, stderr, _ := runLoopRun(t, w, "42")

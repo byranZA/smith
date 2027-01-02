@@ -99,7 +99,7 @@ func TestLoopRunUsesEachOperatorsWorkPresetOnTheSameCommit(t *testing.T) {
 			w := withLoopFile(t, loopWiring{
 				gh: gh, launcher: launcher, lookPath: onPath,
 				git: connection.System(), workdir: func() (string, error) { return clone, nil },
-				bench: systemBench(stateIn(t.TempDir())),
+				source: systemSource(stateIn(t.TempDir())),
 			}, tt.file)
 
 			_, stderr, code := runLoopRun(t, w, "42", "--no-push")
@@ -154,9 +154,9 @@ func TestLoopRunSelectsWorkAndReviewFromPersonalPresets(t *testing.T) {
 				findings:       filepath.Join(t.TempDir(), "review-42.json"),
 			}
 			w := loopWith(t, gh, launcher, tt.file)
-			w.bench = func(_ context.Context, _ string, req workbench.Request) (loop.Bench, workbench.Lag, error) {
+			w.source = fakeSource(func(_ context.Context, _ string, req workbench.Request) (loop.Bench, workbench.Lag, error) {
 				return reviewingBench{benchAt: benchAt{branch: workbench.Branch(req.Number, req.Title)}, file: launcher.findings}, workbench.Lag{}, nil
-			}
+			})
 
 			_, stderr, code := runLoopRun(t, w, "42", tt.flags...)
 
