@@ -48,6 +48,22 @@ func TestLoopListJSONWithNothingAvailableHasANullNext(t *testing.T) {
 	}
 }
 
+func TestLoopListJSONUsesTheRenamedParentBranchForOnlyTheChild(t *testing.T) {
+	t.Parallel()
+	clone := branchWithLabels(t, "smith/42-old-title")
+	gh := specWithChildren()
+	gh.issues["44"] = strings.Replace(gh.issues["44"], "ready-for-agent", "go", 1)
+	w := localRun(t, clone, gh, &idleAgent{})
+
+	stdout, stderr, code := runLoopListIn(t, w, "44", "--json")
+
+	want := `{"schema_version":1,"spec":42,"work_branch":"smith/42-old-title","next":44,"tasks":[` +
+		`{"number":44,"title":"Task 44","labels":["go"],"state":"available","blocked_by":[]}]}` + "\n"
+	if code != 0 || stdout != want {
+		t.Errorf("loop list 44 --json exited %d, stdout %q, stderr %q, want %q", code, stdout, stderr, want)
+	}
+}
+
 func TestLoopListJSONOfAnUnreachableIssuePrintsNoDocument(t *testing.T) {
 	gh := &fakeTracker{issues: map[string]string{}}
 

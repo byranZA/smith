@@ -35,7 +35,7 @@ The loop hands out the first available task in the spec's order. It reads the tr
 
 ## `smith loop list`
 
-Shows the settings a run would use, the work branch and base branch it would use, the next task, and what remains, without running anything:
+Preview the work branch, base, settings and task availability before starting a run. You can list tasks without installing an agent.
 
 ```text
 preset: opus (loop file)
@@ -62,9 +62,11 @@ Each setting names its source. For example, `smith loop list 244 --max-iteration
 
 With no `roles.work`, `list` shows `agent:  unset` and still resolves task labels against the loop file. If the file is missing, `list` names it, suggests `smith init` and shows the remaining work. You can print the built-in prompt with `smith loop prompt` anywhere.
 
-For now, `list` reads the repo file in your checkout. A run reads the committed file at the start of the work branch, so the settings can differ.
+Both `list` and `run` select the same starting commit (see [The work branch](#the-work-branch)). Smith keeps a local tip that is ahead, level with origin or local only. It uses the fetched origin tip for a branch that is behind or exists only on origin. For a new branch it fetches the base. Smith validates the committed repo file and both prompts there and uses that file’s push policy and triage labels. Uncommitted edits in your checkout have no effect on the preview.
 
-The `branch:` line is the work branch a `loop run` of the issue would use, and `base:` the branch it would cut a new work branch from. Both are derived as `run` derives them (see [The work branch](#the-work-branch)): `smith/<n>-<slug>` from the issue, or the existing branch of that number, unless `--branch` names one, and origin's default branch unless `--base` names one. A task of a spec shows its spec's work branch. `list` only reads: it creates no branch, locally or on origin, so an agent can ask where a spec's work will land before committing to it.
+The `branch:` line names the work branch. For a child task, Smith shows its immediate parent’s branch and lists only the child. Use `--branch` to choose an exact name. The `base:` line names the branch a new work branch would start from, set by `--base` or origin’s default branch.
+
+Fetching can update remote-tracking refs. Even on failure, `list` leaves local branches, checkouts, sessions and the tracker untouched. If a fetch fails, the histories diverge, or Smith cannot select or validate the source, it reports the error on stderr and exits 1 with empty stdout.
 
 `--json` prints the work branch, the next task and every task's state as one JSON document on stdout, in place of the prose above. `smith help json` documents its shape.
 

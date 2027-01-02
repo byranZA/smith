@@ -106,13 +106,13 @@ The agent is attached to your terminal, on the same work branch and task worktre
 
 ### Commit a spec's design docs to its work branch before a run
 
-Ask smith which work branch a run would use. `loop list` only reads, so it creates no branch.
+Ask Smith which work branch a run would use. `loop list` may fetch from origin to preview the committed push policy and task availability. It validates the repo file and prompts at the starting commit and leaves local branches, checkouts and sessions untouched.
 
 ```sh
 smith loop list 42
 ```
 
-The `branch:` line names the work branch (`smith/<n>-<slug>`) and `base:` the branch a new one is cut from. If the branch does not exist yet, cut it from the base, commit the docs on it and push it to `origin`. On your machine and on a box, `smith loop run` adopts the unique branch matching the issue number across local branches and origin, even after a title change. If multiple names match, choose one with `--branch`. Pass `--branch` to `loop list` and `loop run` alike to use a branch of your own naming.
+The `branch:` line names the work branch (`smith/<n>-<slug>`) and `base:` the branch a new one is cut from. If the branch does not exist yet, cut it from the base, commit the docs on it and push it to `origin`. Both `loop list` and `loop run` look for a unique branch matching the issue number across local branches and origin, even after a title change. A child named alone uses its immediate parent’s branch. If multiple names match, choose one with `--branch`. Pass `--branch` to `loop list` and `loop run` alike to use a branch of your own naming.
 
 Before a run, commit or stash changes in any checkout of the work branch. Smith keeps a local-only or ahead tip. If origin is ahead, Smith validates the incoming instructions and completes preflight before fast-forwarding the branch and its clean checkout. If the histories diverge, reconcile them before running again. On a box, stop any live session on the branch first. The loop reuses a clean stopped worktree and starts at the commit validated in preflight, even if origin advances during startup. A retry resumes in its retained task worktree. If the task cannot fast-forward the work branch when it closes, Smith stops and keeps that task branch and worktree.
 

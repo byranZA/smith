@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -127,9 +128,6 @@ func inRepo(t *testing.T, w loopWiring) loopWiring {
 	if w.pusher == nil {
 		w.pusher = (&fakeOrigin{}).at
 	}
-	if w.plan == nil {
-		w.plan = planIn(clonedRepo(t))
-	}
 	if w.source == nil {
 		w.source = fakeSource(fakeBench)
 	}
@@ -175,7 +173,8 @@ func fakeSource(bench func(context.Context, string, workbench.Request) (loop.Ben
 			return runSource{}, err
 		}
 		return runSource{
-			branch:       workbench.Branch(req.Number, req.Title),
+			branch:       cmp.Or(req.Branch, workbench.Branch(req.Number, req.Title)),
+			base:         cmp.Or(req.Base, "main"),
 			instructions: instructions{file: file, prompt: prompt, review: review, ejected: ejected},
 			apply: func(ctx context.Context) (loop.Bench, workbench.Lag, error) {
 				return bench(ctx, dir, req)

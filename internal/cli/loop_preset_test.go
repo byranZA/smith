@@ -64,7 +64,6 @@ func TestLoopRunRequiresAnAgentForEveryOpenAgentTaskBeforeLaunch(t *testing.T) {
 				git:      connection.System(),
 				workdir:  func() (string, error) { return clone, nil },
 				source:   systemSource(stateIn(t.TempDir())),
-				plan:     planIn(clone),
 			}
 
 			w = withLoopFile(t, w, "presets:\n  deep: {agent: codex}\n")

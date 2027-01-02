@@ -25,6 +25,7 @@ type runSource struct {
 	instructions
 	discovery tracker.Discovery
 	branch    string
+	base      string
 	apply     func(context.Context) (loop.Bench, workbench.Lag, error)
 }
 
@@ -100,7 +101,7 @@ func (w loopWiring) sessionSource(snapshot session.Snapshot) func(context.Contex
 			}
 			return bench, bench.Lag(), nil
 		}
-		return runSource{instructions: files, branch: req.Branch, apply: apply}, nil
+		return runSource{instructions: files, branch: req.Branch, base: snapshot.Base, apply: apply}, nil
 	}
 }
 
@@ -127,6 +128,6 @@ func systemSource(getenv func(string) string) func(context.Context, string, work
 			}
 			return bench, bench.Lag(), nil
 		}
-		return runSource{instructions: instructions, branch: selection.WorkBranch(), apply: apply}, nil
+		return runSource{instructions: instructions, branch: selection.WorkBranch(), base: selection.Base(), apply: apply}, nil
 	}
 }

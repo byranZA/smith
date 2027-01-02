@@ -44,7 +44,6 @@ type loopWiring struct {
 	tmux     session.Runner
 	launcher loop.Launcher
 	source   func(ctx context.Context, dir string, req workbench.Request) (runSource, error)
-	plan     func(ctx context.Context, dir string, req workbench.Request) (branch, base string, err error)
 	pusher   func(dir string) loop.Pusher
 	preparer loop.Preparer
 	// newStack makes the stack a run on a box brings up and down, holding the
@@ -91,9 +90,6 @@ func systemLoop() loopWiring {
 		tmux:     connection.System(),
 		launcher: loop.Process{Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr, Mise: mise},
 		source:   systemSource(os.Getenv),
-		plan: func(ctx context.Context, dir string, req workbench.Request) (string, string, error) {
-			return workbench.Plan(ctx, connection.System(), dir, req)
-		},
 		pusher:   func(dir string) loop.Pusher { return loop.Origin{Git: connection.System(), Dir: dir} },
 		preparer: prepare.Preparer{Command: connection.System(), Mise: mise},
 		newStack: func(state, key, branch string) runStack {
@@ -198,19 +194,6 @@ func (w loopWiring) personal(onBox bool) (loopfile.File, error) {
 	}
 	if err != nil {
 		return loopfile.File{}, fmt.Errorf("resolve loop settings: %w", err)
-	}
-	return file, nil
-}
-
-// repoFile reads the settings loop list shows from the invocation checkout.
-func (w loopWiring) repoFile(ctx context.Context) (repofile.File, error) {
-	repo, err := w.repo(ctx)
-	if err != nil {
-		return repofile.File{}, fmt.Errorf("resolve loop settings: %w", err)
-	}
-	file, err := repofile.Load(repo)
-	if err != nil {
-		return repofile.File{}, fmt.Errorf("resolve loop settings: %w", err)
 	}
 	return file, nil
 }
@@ -804,11 +787,7 @@ func checkLimits(limits loop.Limits) error {
 	return nil
 }
 
-// newLoopListCmd builds `smith loop list <issue>`, which names the next
-// available task of a spec, or of a single task, and sorts what remains, after
-// the loop settings in force, running no agent and changing
-// nothing in the tracker. Exit 0 once the issue is read, whatever it holds; an
-// issue that cannot be read is reported naming why.
+// newLoopListCmd previews the selected work branch, settings and task availability without starting a run.
 func newLoopListCmd(w loopWiring) *cobra.Command {
 	var branch, base string
 	limits := loop.DefaultLimits()
@@ -818,13 +797,16 @@ func newLoopListCmd(w loopWiring) *cobra.Command {
 		Use:         "list <issue>",
 		Annotations: verbTraits(false, false, false),
 		Short:       "Show the next task the loop would run, and what remains",
-		Long: `Read a spec or a single task from the tracker and print the loop settings in
-force, the next task "smith loop run" would hand an agent, and what remains of
-the execution. It also names the work branch and the base branch a run would
-use, derived as "smith loop run" derives them, and creates neither. It changes
-nothing, and exits 0 once the issue is read, whatever it holds. It shows the
-work and review presets, task overrides and their sources. If the loop file
-is missing, it reports that and still lists the tasks.
+		Long: `Preview the work branch, base, settings and next available task for a spec
+or a single task. A child uses its parent's branch and lists only that child.
+
+Smith selects the same starting commit as "smith loop run" and validates its
+repo file and prompts. It may fetch from origin, leaving local branches,
+checkouts, sessions and the tracker untouched. It needs no installed agent.
+
+The preview shows work and review presets, task overrides and their sources.
+If the loop file is missing, Smith reports that and still lists the tasks.
+Selection or validation errors stop the preview before it prints a report.
 
 ` + exits(0, 1),
 		Example: `  smith loop list 42
@@ -849,7 +831,7 @@ is missing, it reports that and still lists the tasks.
 			if cmd.Flags().Changed("max-attempts") {
 				flags.MaxAttempts = &limits.MaxAttempts
 			}
-			file, err := w.repoFile(cmd.Context())
+			source, err := w.selectSource(cmd.Context(), ref, branch, base)
 			if err != nil {
 				return reportInvalid(cmd, err)
 			}
@@ -860,31 +842,20 @@ is missing, it reports that and still lists the tasks.
 			} else if err != nil {
 				return reportInvalid(cmd, err)
 			}
-			settings, choices, err := loop.ResolveSettings(flags, file, personal)
+			settings, choices, err := loop.ResolveSettings(flags, source.file, personal)
 			if err != nil {
 				return reportInvalid(cmd, fmt.Errorf("resolve loop settings: %w", err))
 			}
 			github := tracker.NewGitHub(w.gh, settings.Labels())
-			number, err := github.Local(cmd.Context(), ref)
+			execution, err := github.Read(cmd.Context(), source.discovery)
 			if err != nil {
 				return reportInvalid(cmd, err)
 			}
-			execution, err := github.Execution(cmd.Context(), number)
-			if err != nil {
-				return reportInvalid(cmd, err)
-			}
-			dir, err := w.workdir()
-			if err != nil {
-				return reportInvalid(cmd, fmt.Errorf("find the repo to work in: %w", err))
-			}
-			workBranch, workBase, err := w.plan(cmd.Context(), dir, workbench.Request{Number: execution.Number, Title: execution.Title, Branch: branch, Base: base})
-			if err != nil {
-				return reportInvalid(cmd, fmt.Errorf("find the work branch for #%d: %w", execution.Number, err))
-			}
+			remaining := loop.Survey(execution)
 			if *asJSON {
-				return writeDocument(cmd.OutOrStdout(), newLoopListDocument(execution, loop.Survey(execution), workBranch))
+				return writeDocument(cmd.OutOrStdout(), newLoopListDocument(execution, remaining, source.branch))
 			}
-			report := notice + settingsReport(settings, choices, execution, false) + branchReport(workBranch, workBase) + listReport(execution, loop.Survey(execution))
+			report := notice + settingsReport(settings, choices, execution, false) + branchReport(source.branch, source.base) + listReport(execution, remaining)
 			if _, err := fmt.Fprint(cmd.OutOrStdout(), report); err != nil {
 				return fmt.Errorf("write report: %w", err)
 			}

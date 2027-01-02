@@ -66,16 +66,16 @@ The documents:
 
 `smith loop list`
   schema_version  1
-  spec            the number of the spec, or of the task run on its own
+  spec            the number of the spec, the child’s immediate parent or the standalone task
   work_branch     the work branch a run would use
   next            the number of the first available task, or null when there is none
-  tasks           every task in the spec's order, each with:
+  tasks           tasks in spec order, or just the named task for a single task, each with:
     number        the task's issue number
     title         the task's title
     labels        the names of its labels, [] when none
     state         available, blocked, human, unready or closed
     blocked_by    the numbers of its open blockers, [] when none
-  Label warnings go to stderr. An issue that cannot be read prints nothing on stdout.
+  A failed preview prints the error on stderr and nothing on stdout.
 
 `smith tool list`
   schema_version  1

@@ -2,14 +2,11 @@ package cli
 
 import (
 	"bytes"
-	"context"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/byranZA/smith/internal/config"
-	"github.com/byranZA/smith/internal/connection"
-	"github.com/byranZA/smith/internal/workbench"
 )
 
 // clonedRepo returns a real clone whose origin is a real bare repo with main
@@ -24,13 +21,6 @@ func clonedRepo(t *testing.T) string {
 	gitIn(t, clone, "commit", "--allow-empty", "-m", "seed")
 	gitIn(t, clone, "push", "origin", "main")
 	return clone
-}
-
-// planIn is the real workbench.Plan, run with the real git against clone.
-func planIn(clone string) func(context.Context, string, workbench.Request) (string, string, error) {
-	return func(ctx context.Context, _ string, req workbench.Request) (string, string, error) {
-		return workbench.Plan(ctx, connection.System(), clone, req)
-	}
 }
 
 func TestLoopListNamesTheDefaultWorkBranchAndBase(t *testing.T) {
@@ -48,14 +38,116 @@ func TestLoopListNamesTheDefaultWorkBranchAndBase(t *testing.T) {
 	}
 }
 
+func TestLoopListPreviewsCommittedSettingsWithoutMovingLocalWork(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, source, branch, base string
+	}{
+		{"origin only", "smith/42-old", "smith/42-old", "main"},
+		{"behind", "smith/42-old", "smith/42-old", "main"},
+		{"new from release", "release", "smith/42-the-loop", "release"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			clone := branchWithLabels(t, tt.source)
+			gitIn(t, clone, "switch", tt.source)
+			writeRepoFile(t, clone, "repo.yaml", configuredLabels+"push: false\n")
+			gitIn(t, clone, "commit", "-am", "disable push")
+			gitIn(t, clone, "push", "origin", "HEAD")
+			if tt.name == "behind" {
+				gitIn(t, clone, "reset", "--hard", "main")
+			} else {
+				gitIn(t, clone, "switch", "main")
+				gitIn(t, clone, "branch", "-D", tt.source)
+			}
+			writeRepoFile(t, clone, "repo.yaml", "push: true\n")
+			gh := labelledSpec()
+			idle := &idleAgent{}
+			w := localRun(t, clone, gh, idle)
+			w.lookPath = offPath
+			w = withLoopFile(t, w, opusLoopFile)
+
+			stdout, stderr, code := previewWithoutMovingWork(t, w, "42", "--base", tt.base)
+
+			want := "branch: " + tt.branch + "\nbase:   " + tt.base + "\n"
+			if code != 0 || idle.runs != 0 || !strings.Contains(stdout, want) ||
+				!strings.Contains(stdout, "push:   off (repo file)") || !strings.Contains(stdout, "next: #43 Task 43") {
+				t.Errorf("loop list exited %d, stdout %q, stderr %q, launches %d, want %q with push off and #43 available", code, stdout, stderr, idle.runs, want)
+			}
+		})
+	}
+}
+
+// previewWithoutMovingWork checks local branch tips, checkouts and session operations across a preview.
+func previewWithoutMovingWork(t *testing.T, w loopWiring, ref string, flags ...string) (string, string, int) {
+	t.Helper()
+	clone := rootOf(t, w)
+	localWork := func() string {
+		return gitIn(t, clone, "for-each-ref", "refs/heads") + gitIn(t, clone, "worktree", "list", "--porcelain") +
+			gitIn(t, clone, "status", "--porcelain")
+	}
+	tmux := &tmuxBox{live: map[string]bool{"smith/smith-42-old": true}}
+	w.tmux = tmux
+	before := localWork()
+	stdout, stderr, code := runLoopListIn(t, w, ref, flags...)
+	if after := localWork(); after != before {
+		t.Errorf("local work after list = %q, want %q", after, before)
+	}
+	if len(tmux.calls) != 0 {
+		t.Errorf("loop list called tmux %q, want no session operations", tmux.calls)
+	}
+	return stdout, stderr, code
+}
+
+func TestLoopListRefusesUnsafeSourcesWithoutMovingLocalWork(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, want string
+	}{
+		{"divergence", "smith/42-old has diverged"},
+		{"fetch failure", "fetch origin's missing"},
+		{"invalid prompt", ".smith/prompt.md"},
+		{"conflicting child identity", `#44 belongs to #42 but the selected spec label "epic" makes #44 a spec on its own branch`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			gh := specWithChildren()
+			var clone string
+			flags := []string{"--json"}
+			switch tt.name {
+			case "divergence":
+				clone = checkoutBehind(t, "Incoming: issue **#{{TASK_NUMBER}} now")
+				gitIn(t, clone, "commit", "--allow-empty", "-m", "local")
+			case "fetch failure":
+				clone = clonedRepo(t)
+				flags = append(flags, "--base", "missing")
+			case "invalid prompt":
+				clone = checkoutBehind(t, "{{UNKNOWN}}")
+			case "conflicting child identity":
+				clone = branchWithLabels(t, "smith/42-parent")
+				gh.issues["44"] = strings.Replace(gh.issues["44"], "ready-for-agent", "epic", 1)
+			}
+			w := localRun(t, clone, gh, &idleAgent{})
+
+			stdout, stderr, code := previewWithoutMovingWork(t, w, "44", flags...)
+
+			if code == 0 || stdout != "" || !strings.Contains(stderr, tt.want) {
+				t.Errorf("loop list exited %d, stdout %q, stderr %q, want failure with empty stdout and %q", code, stdout, stderr, tt.want)
+			}
+		})
+	}
+}
+
 func TestLoopListCreatesNoBranch(t *testing.T) {
 	gh := &fakeTracker{issues: map[string]string{
 		"42": `{"number":42,"title":"Agent guide","state":"OPEN","body":"","labels":[],"blockedBy":{"nodes":[]}}`,
 	}}
 	clone := clonedRepo(t)
-	refs := func() string { return gitIn(t, clone, "for-each-ref") + gitIn(t, clone, "worktree", "list") }
+	refs := func() string {
+		return gitIn(t, clone, "for-each-ref", "refs/heads") + gitIn(t, clone, "worktree", "list")
+	}
 	before := refs()
-	w := loopWiring{gh: gh, launcher: &fakeAgent{gh: gh}, lookPath: onPath, plan: planIn(clone)}
+	w := localRun(t, clone, gh, &fakeAgent{gh: gh})
 
 	_, stderr, code := runLoopListIn(t, w, "42")
 
@@ -71,7 +163,7 @@ func TestLoopListNamesAnAdoptedWorkBranchOfTheSpecsNumber(t *testing.T) {
 	clone := clonedRepo(t)
 	gitIn(t, clone, "branch", "smith/42-old-title")
 
-	stdout, stderr, code := runLoopListIn(t, loopWiring{gh: gh, launcher: &fakeAgent{gh: gh}, lookPath: onPath, plan: planIn(clone)}, "42")
+	stdout, stderr, code := runLoopListIn(t, localRun(t, clone, gh, &fakeAgent{gh: gh}), "42")
 
 	if want := "branch: smith/42-old-title\nbase:   main\n"; code != 0 || !strings.Contains(stdout, want) {
 		t.Errorf("exit code = %d, stdout =\n%s\nwant 0 and %q (stderr: %s)", code, stdout, want, stderr)
