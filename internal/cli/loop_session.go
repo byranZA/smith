@@ -87,9 +87,9 @@ func (w loopWiring) startSession(cmd *cobra.Command, ref tracker.Ref, run sessio
 	}
 	branch, selection := checked.source.branch, checked.source.selection
 	req := session.StartRequest{
-		Repo: run.repo, Branch: branch, LoopFile: snapshot,
-		Commit: selection.Commit(), ComparisonBase: selection.Base(),
-		Command: rootCommand(cmd, run.issue, branch),
+		Repo: run.repo, Branch: branch,
+		Snapshot: session.Snapshot{Commit: selection.Commit(), Base: selection.Base(), LoopFile: snapshot},
+		Command:  rootCommand(cmd, run.issue, branch),
 		Apply: func(ctx context.Context, dir string) error {
 			if dir != "" {
 				if err := placementsOf(box, run.repo, w, inv).Check(ctx, dir); err != nil {

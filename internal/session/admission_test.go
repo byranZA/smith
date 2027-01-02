@@ -36,6 +36,22 @@ func TestStartAppliesTheSelectionBeforeCreatingTheCheckout(t *testing.T) {
 	}
 }
 
+func TestStartCutsTheBranchWhenApplyLeavesItAbsent(t *testing.T) {
+	t.Parallel()
+	env := smithEnv(t, &tmuxServer{})
+	req := session.StartRequest{
+		Repo: "smith", Branch: "spec-42", Command: loopCommand,
+		Apply: func(context.Context, string) error { return nil },
+	}
+	if _, err := session.Start(t.Context(), env, req); err != nil {
+		t.Fatalf("Start(new spec-42) error = %v", err)
+	}
+	dir := filepath.Join(env.Workspace, "smith", "worktrees", "spec-42")
+	if got := gitOut(t, dir, "rev-parse", "--abbrev-ref", "HEAD"); got != "spec-42" {
+		t.Errorf("Start(new spec-42) checked out %q, want spec-42", got)
+	}
+}
+
 func TestSnapshotReturnsTheValidatedInputsOfTheLaunchingSession(t *testing.T) {
 	t.Parallel()
 	env := smithEnv(t, &tmuxServer{})
@@ -43,7 +59,7 @@ func TestSnapshotReturnsTheValidatedInputsOfTheLaunchingSession(t *testing.T) {
 	commit := gitOut(t, bare, "rev-parse", "main")
 	req := session.StartRequest{
 		Repo: "smith", Branch: "spec-42", Command: loopCommand,
-		Commit: commit, ComparisonBase: "main", LoopFile: []byte("limits: {agent_runs: 3}"),
+		Snapshot: session.Snapshot{Commit: commit, Base: "main", LoopFile: []byte("limits: {agent_runs: 3}")},
 	}
 	if _, err := session.Start(t.Context(), env, req); err != nil {
 		t.Fatalf("Start(spec-42) error = %v", err)
@@ -56,6 +72,17 @@ func TestSnapshotReturnsTheValidatedInputsOfTheLaunchingSession(t *testing.T) {
 	}
 }
 
+func TestStartRefusesALoopOnALiveBranchWithoutApply(t *testing.T) {
+	t.Parallel()
+	env := smithEnv(t, &tmuxServer{})
+	startLoop(t, env)
+	req := session.StartRequest{Repo: "smith", Branch: "spec-42", Command: loopCommand}
+	_, err := session.Start(t.Context(), env, req)
+	if err == nil || !strings.Contains(err.Error(), "session smith-spec-42 is live on branch spec-42") {
+		t.Errorf("Start(live spec-42) error = %v, want live branch refusal", err)
+	}
+}
+
 func TestStartRefusesASelectionOnALiveBranchBeforeApply(t *testing.T) {
 	t.Parallel()
 	tmux := &tmuxServer{}
@@ -63,7 +90,8 @@ func TestStartRefusesASelectionOnALiveBranchBeforeApply(t *testing.T) {
 	dir := startLoop(t, env)
 	req := session.StartRequest{
 		Repo: "smith", Branch: "spec-42", Command: loopCommand,
-		Commit: "incoming", Apply: func(context.Context, string) error {
+		Snapshot: session.Snapshot{Commit: "incoming"},
+		Apply: func(context.Context, string) error {
 			t.Error("Start(live spec-42) called Apply, want refusal before applying")
 			return nil
 		},

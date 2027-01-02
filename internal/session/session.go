@@ -155,8 +155,7 @@ type Session struct {
 	Outcome string
 }
 
-// StartRequest is the pair a session is stood up from: the repo the blueprint
-// declares and the branch to work on.
+// StartRequest identifies the session's repo, branch and launch inputs.
 type StartRequest struct {
 	// Repo names a repo the blueprint declares.
 	Repo string
@@ -175,11 +174,8 @@ type StartRequest struct {
 	// Apply readies a loop's selected branch under the startup lock, with the
 	// stopped checkout's directory or an empty string for a new checkout.
 	Apply func(context.Context, string) error
-	// Commit and ComparisonBase identify the loop's validated starting point.
-	Commit         string
-	ComparisonBase string
-	// LoopFile is the validated snapshot the loop preflight used.
-	LoopFile []byte
+	// Snapshot holds the inputs validated by loop preflight.
+	Snapshot Snapshot
 }
 
 // Start ensures a session is running and returns it. It is not a create verb:
@@ -191,10 +187,9 @@ type StartRequest struct {
 // exists, and a branch checked out somewhere that is not a session smith stood
 // up. Then it ensures the worktree — checking the branch out into a new one,
 // cutting the branch first when the repo does not hold it yet, or taking the
-// checkout the operator left. A session already live in that checkout is
-// returned as it was found, because swapping a file out from under a running
-// process is never wanted, which is what makes stop then start the way to pick
-// up changed config. Everything else converges the blueprint's repo placements
+// checkout the operator left. A loop start refuses a live session on the
+// branch. A human start returns the live session as it was found.
+// Everything else converges the blueprint's repo placements
 // into the worktree and launches a tmux session named smith/<name> in it,
 // with its process under mise exec, so start is an ensure-desired-state verb
 // the way `machine setup` is.
@@ -236,7 +231,7 @@ func Start(ctx context.Context, env Env, req StartRequest) (started Session, err
 
 	held, ok := heldBy(worktrees, branch)
 	if ok && isLive(ctx, env.Tmux, stand.name) {
-		if req.Apply != nil {
+		if stood.Driver == Loop {
 			return Session{}, fmt.Errorf("session %s is live on branch %s: watch it with `%s`, or stop it with `%s` and run again",
 				stand.name, branch, env.Hint.Command("session attach", stand.name), env.Hint.Command("session stop", stand.name))
 		}
@@ -247,7 +242,10 @@ func Start(ctx context.Context, env Env, req StartRequest) (started Session, err
 		if err := req.Apply(ctx, held.path); err != nil {
 			return Session{}, fmt.Errorf("apply selection for session %s: %w", stand.name, err)
 		}
-		exists = true
+		exists, err = branchExists(ctx, env.Git, stand.bare, branch)
+		if err != nil {
+			return Session{}, err
+		}
 	}
 	dir := held.path
 	if !ok {

@@ -103,7 +103,7 @@ func writeRecord(ctx context.Context, git Runner, dir string, d Driver, req Star
 	if err != nil {
 		return err
 	}
-	return writeEntry(path, entry{Driver: d.String(), Snapshot: Snapshot{LoopFile: req.LoopFile, Commit: req.Commit, Base: req.ComparisonBase}})
+	return writeEntry(path, entry{Driver: d.String(), Snapshot: req.Snapshot})
 }
 
 // writeEntry replaces the session record at path with e atomically, so a

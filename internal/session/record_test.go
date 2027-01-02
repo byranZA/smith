@@ -43,7 +43,10 @@ func TestOverlappingStartsCannotReplaceTheLaunchingSessionsSnapshot(t *testing.T
 	dir := startLoop(t, env)
 	tmux := startingTmux{entered: make(chan struct{}), release: make(chan struct{})}
 	env.Tmux = tmux
-	req := session.StartRequest{Repo: "smith", Branch: "spec-42", Command: loopCommand, LoopFile: []byte("roles: {}")}
+	req := session.StartRequest{
+		Repo: "smith", Branch: "spec-42", Command: loopCommand,
+		Snapshot: session.Snapshot{LoopFile: []byte("roles: {}")},
+	}
 	done := make(chan error, 1)
 	go func() {
 		_, err := session.Start(t.Context(), env, req)
@@ -55,7 +58,7 @@ func TestOverlappingStartsCannotReplaceTheLaunchingSessionsSnapshot(t *testing.T
 		t.Fatalf("first start ended before tmux: %v", err)
 	}
 	other := req
-	other.LoopFile = []byte("limits: {agent_runs: 2}")
+	other.Snapshot.LoopFile = []byte("limits: {agent_runs: 2}")
 	_, err := session.Start(t.Context(), env, other)
 	close(tmux.release)
 	if first := <-done; first != nil || err == nil {
