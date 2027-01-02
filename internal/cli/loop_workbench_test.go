@@ -341,42 +341,52 @@ func checkoutBehind(t *testing.T, prompt string) string {
 	return clone
 }
 
+func TestLoopRunPreservesTheDraftPromptInADirtyCheckout(t *testing.T) {
+	t.Parallel()
+	clone := checkoutBehind(t, "Incoming: issue **#{{TASK_NUMBER}} now")
+	writeRepoFile(t, clone, "prompt.md", "my draft")
+
+	assertLoopRunPreservesCheckout(t, clone, "uncommitted changes")
+
+	if got, err := os.ReadFile(filepath.Join(clone, ".smith", "prompt.md")); err != nil || string(got) != "my draft" {
+		t.Errorf("prompt = %q, %v, want my draft", got, err)
+	}
+}
+
 func TestLoopRunPreservesTheCheckoutWhenIncomingWorkIsUnsafe(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
 		name, prompt, want string
+		diverged           bool
 	}{
-		{"invalid prompt", "{{UNKNOWN}}", ".smith/prompt.md"},
-		{"dirty checkout", "Incoming: issue **#{{TASK_NUMBER}} now", "uncommitted changes"},
-		{"divergence", "Incoming: issue **#{{TASK_NUMBER}} now", "smith/42-old has diverged"},
+		{name: "invalid prompt", prompt: "{{UNKNOWN}}", want: ".smith/prompt.md"},
+		{name: "divergence", prompt: "Incoming: issue **#{{TASK_NUMBER}} now", want: "smith/42-old has diverged", diverged: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			clone := checkoutBehind(t, tt.prompt)
-			if tt.name == "divergence" {
+			if tt.diverged {
 				gitIn(t, clone, "commit", "--allow-empty", "-m", "local")
 			}
-			if tt.name == "dirty checkout" {
-				writeRepoFile(t, clone, "prompt.md", "my draft")
-			}
-			before := gitIn(t, clone, "worktree", "list", "--porcelain")
-			agent := &idleAgent{}
-			w := localRun(t, clone, readySpec(), agent)
 
-			_, stderr, code := runLoopRun(t, w, "42", "--agent", "claude")
-
-			if code == 0 || !strings.Contains(stderr, tt.want) || agent.runs != 0 {
-				t.Fatalf("loop run exited %d, stderr %q, launches %d, want refusal naming %q before launch", code, stderr, agent.runs, tt.want)
-			}
-			if got := gitIn(t, clone, "worktree", "list", "--porcelain"); got != before {
-				t.Errorf("worktrees = %q, want %q", got, before)
-			}
-			if tt.name == "dirty checkout" {
-				if got, err := os.ReadFile(filepath.Join(clone, ".smith", "prompt.md")); err != nil || string(got) != "my draft" {
-					t.Errorf("prompt = %q, %v, want my draft", got, err)
-				}
-			}
+			assertLoopRunPreservesCheckout(t, clone, tt.want)
 		})
+	}
+}
+
+func assertLoopRunPreservesCheckout(t *testing.T, clone, want string) {
+	t.Helper()
+	before := gitIn(t, clone, "worktree", "list", "--porcelain")
+	agent := &idleAgent{}
+	w := localRun(t, clone, readySpec(), agent)
+
+	_, stderr, code := runLoopRun(t, w, "42", "--agent", "claude")
+
+	if code == 0 || !strings.Contains(stderr, want) || agent.runs != 0 {
+		t.Fatalf("loop run exited %d, stderr %q, launches %d, want refusal naming %q before launch", code, stderr, agent.runs, want)
+	}
+	if got := gitIn(t, clone, "worktree", "list", "--porcelain"); got != before {
+		t.Errorf("worktrees = %q, want %q", got, before)
 	}
 }
 
