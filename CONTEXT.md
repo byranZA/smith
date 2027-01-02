@@ -411,7 +411,7 @@ silently outranks the blueprint, so a surprise about which version is active sta
 _Avoid_: override, merge (nothing is merged — each file is whole-file owned).
 
 **Execution**:
-The unit a **work branch** corresponds to: 1..N tasks, each worked on its own task branch and merged back into the work branch. A single task is an execution of length one. Names are derived by whatever drives the work, never by the session primitive — which takes `(repo, branch, base)` and knows nothing of specs or tasks.
+The unit a **work branch** corresponds to: 1..N tasks, each worked on its own task branch and merged back into the work branch. A task named on its own forms an execution of length one and shares its immediate parent spec’s work branch by default, while a standalone task has its own work branch. Names are derived by whatever drives the work, never by the session primitive — which takes `(repo, branch, base)` and knows nothing of specs or tasks.
 _Avoid_: job, run, task (a task is one item *within* an execution).
 
 **Work-state predicate**:
